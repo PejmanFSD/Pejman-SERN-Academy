@@ -1,17 +1,13 @@
 const { sql, connectDB } = require("../config/db");
 // 1. GET ALL APPROVED SCHOOLS FOR A TEACHER
-module.exports.getApprovedSchools = async (
-  teacherId,
-  page,
-  pageSize = 6
-) => {
+module.exports.getApprovedSchools = async (teacherId, page, pageSize = 6) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("teacherId", sql.Int, teacherId)
     .input("offset", sql.Int, (page - 1) * pageSize)
-    .input("pageSize", sql.Int, pageSize)
-    .query(`
+    .input("pageSize", sql.Int, pageSize).query(`
       SELECT
         s.id,
         s.school_name,
@@ -29,7 +25,16 @@ module.exports.getApprovedSchools = async (
         sta.applied_at,
         sta.reviewed_at,
         sta.approved_at,
-        sta.resigned_at
+        sta.resigned_at,
+
+        (
+          SELECT STRING_AGG(
+            CONVERT(NVARCHAR(20), ss.subject_id),
+            ','
+          )
+          FROM dbo.SchoolSubjects AS ss
+          WHERE ss.school_id = s.id
+        ) AS school_subject_ids
 
       FROM dbo.Schools AS s
 
@@ -48,21 +53,24 @@ module.exports.getApprovedSchools = async (
       OFFSET @offset ROWS
       FETCH NEXT @pageSize ROWS ONLY;
 
+      -- Teacher's expertise subjects
+      SELECT subject_id
+      FROM dbo.TeacherExpertise
+      WHERE teacher_id = @teacherId;
+
+      -- Total number of schools
       SELECT COUNT(*) AS totalSchools
       FROM dbo.Schools;
     `);
 };
 // 2. APPLY TO A SCHOOL
-module.exports.applyToSchool = async (
-  schoolId,
-  teacherId
-) => {
+module.exports.applyToSchool = async (schoolId, teacherId) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("schoolId", sql.Int, schoolId)
-    .input("teacherId", sql.Int, teacherId)
-    .query(`
+    .input("teacherId", sql.Int, teacherId).query(`
       IF NOT EXISTS (
         SELECT 1
         FROM dbo.Schools
@@ -137,19 +145,15 @@ module.exports.applyToSchool = async (
 module.exports.requestReconsideration = async (
   schoolId,
   teacherId,
-  reconsiderationMessage
+  reconsiderationMessage,
 ) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("schoolId", sql.Int, schoolId)
     .input("teacherId", sql.Int, teacherId)
-    .input(
-      "message",
-      sql.NVarChar(1000),
-      reconsiderationMessage
-    )
-    .query(`
+    .input("message", sql.NVarChar(1000), reconsiderationMessage).query(`
       UPDATE dbo.SchoolTeacherApplications
 
       SET
@@ -166,16 +170,13 @@ module.exports.requestReconsideration = async (
     `);
 };
 // 4. RESIGN FROM A SCHOOL
-module.exports.resignFromSchool = async (
-  schoolId,
-  teacherId
-) => {
+module.exports.resignFromSchool = async (schoolId, teacherId) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("schoolId", sql.Int, schoolId)
-    .input("teacherId", sql.Int, teacherId)
-    .query(`
+    .input("teacherId", sql.Int, teacherId).query(`
       UPDATE dbo.SchoolTeacherApplications
 
       SET
@@ -195,16 +196,16 @@ module.exports.getPendingTeacherApplications = async (
   schoolId,
   principalId,
   page,
-  pageSize = 3
+  pageSize = 3,
 ) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("schoolId", sql.Int, schoolId)
     .input("principalId", sql.Int, principalId)
     .input("offset", sql.Int, (page - 1) * pageSize)
-    .input("pageSize", sql.Int, pageSize)
-    .query(`
+    .input("pageSize", sql.Int, pageSize).query(`
       SELECT
         sta.id AS application_id,
         sta.school_id,
@@ -256,16 +257,16 @@ module.exports.getResignedTeachers = async (
   schoolId,
   principalId,
   page,
-  pageSize = 3
+  pageSize = 3,
 ) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("schoolId", sql.Int, schoolId)
     .input("principalId", sql.Int, principalId)
     .input("offset", sql.Int, (page - 1) * pageSize)
-    .input("pageSize", sql.Int, pageSize)
-    .query(`
+    .input("pageSize", sql.Int, pageSize).query(`
       SELECT
         sta.id AS application_id,
         sta.teacher_id,
@@ -304,16 +305,13 @@ module.exports.getResignedTeachers = async (
     `);
 };
 // 7. APPROVE A TEACHER
-module.exports.approveTeacher = async (
-  applicationId,
-  principalId
-) => {
+module.exports.approveTeacher = async (applicationId, principalId) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("applicationId", sql.Int, applicationId)
-    .input("principalId", sql.Int, principalId)
-    .query(`
+    .input("principalId", sql.Int, principalId).query(`
       UPDATE sta
 
       SET
@@ -338,19 +336,15 @@ module.exports.approveTeacher = async (
 module.exports.denyTeacher = async (
   applicationId,
   principalId,
-  denialMessage
+  denialMessage,
 ) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("applicationId", sql.Int, applicationId)
     .input("principalId", sql.Int, principalId)
-    .input(
-      "denialMessage",
-      sql.NVarChar(1000),
-      denialMessage
-    )
-    .query(`
+    .input("denialMessage", sql.NVarChar(1000), denialMessage).query(`
       UPDATE sta
 
       SET

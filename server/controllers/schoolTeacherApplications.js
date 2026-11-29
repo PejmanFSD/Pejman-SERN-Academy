@@ -1,30 +1,41 @@
-const SchoolTeacherApplications = require(
-  "../models/schoolTeacherApplications"
-);
+const SchoolTeacherApplications = require("../models/schoolTeacherApplications");
 // 1. TEACHER: GET APPROVED SCHOOLS
 module.exports.getApprovedSchools = async (req, res) => {
   const page = Number(req.query.page) || 1;
 
   if (!Number.isSafeInteger(page) || page < 1) {
     return res.status(400).json({
-      error: "Invalid page number."
+      error: "Invalid page number.",
     });
   }
 
-  const result =
-    await SchoolTeacherApplications.getApprovedSchools(
-      req.session.user_id,
-      page,
-      6
-    );
+  const result = await SchoolTeacherApplications.getApprovedSchools(
+    req.session.user_id,
+    page,
+    6,
+  );
+
+  // Convert each school's subject IDs into an array of numbers
+  const schools = result.recordsets[0].map((school) => ({
+    ...school,
+    subjects: school.school_subject_ids
+      ? school.school_subject_ids.split(",").map(Number)
+      : [],
+  }));
+
+  // Get the teacher's expertise subject IDs
+  const teacherExpertise = result.recordsets[1].map(
+    (subject) => subject.subject_id,
+  );
+
+  const totalSchools = result.recordsets[2][0].totalSchools;
 
   return res.status(200).json({
-    schools: result.recordsets[0],
-    totalSchools: result.recordsets[1][0].totalSchools,
+    schools,
+    teacherExpertise,
+    totalSchools,
     currentPage: page,
-    totalPages: Math.ceil(
-      result.recordsets[1][0].totalSchools / 6
-    )
+    totalPages: Math.ceil(totalSchools / 6),
   });
 };
 // 2. TEACHER: APPLY TO SCHOOL
@@ -33,30 +44,29 @@ module.exports.applyToSchool = async (req, res) => {
 
   if (!Number.isSafeInteger(schoolId) || schoolId < 1) {
     return res.status(400).json({
-      error: "Invalid school ID."
+      error: "Invalid school ID.",
     });
   }
 
   try {
     await SchoolTeacherApplications.applyToSchool(
       schoolId,
-      req.session.user_id
+      req.session.user_id,
     );
 
     return res.status(200).json({
-      message: "Your application has been submitted."
+      message: "Your application has been submitted.",
     });
-
   } catch (error) {
     if (error.number === 50002) {
       return res.status(404).json({
-        error: "School not found."
+        error: "School not found.",
       });
     }
 
     if (error.number === 50003 || error.number === 50004) {
       return res.status(409).json({
-        error: error.message
+        error: error.message,
       });
     }
 
@@ -71,7 +81,7 @@ module.exports.requestReconsideration = async (req, res) => {
 
   if (!Number.isSafeInteger(schoolId) || schoolId < 1) {
     return res.status(400).json({
-      error: "Invalid school ID."
+      error: "Invalid school ID.",
     });
   }
 
@@ -81,25 +91,25 @@ module.exports.requestReconsideration = async (req, res) => {
     reconsiderationMessage.trim().length > 1000
   ) {
     return res.status(400).json({
-      error: "Please provide a reconsideration message (maximum 1000 characters)."
+      error:
+        "Please provide a reconsideration message (maximum 1000 characters).",
     });
   }
 
-  const result =
-    await SchoolTeacherApplications.requestReconsideration(
-      schoolId,
-      req.session.user_id,
-      reconsiderationMessage.trim()
-    );
+  const result = await SchoolTeacherApplications.requestReconsideration(
+    schoolId,
+    req.session.user_id,
+    reconsiderationMessage.trim(),
+  );
 
   if (result.recordset[0].affectedRows !== 1) {
     return res.status(409).json({
-      error: "Your application cannot be reconsidered."
+      error: "Your application cannot be reconsidered.",
     });
   }
 
   return res.status(200).json({
-    message: "Your reconsideration request has been submitted."
+    message: "Your reconsideration request has been submitted.",
   });
 };
 // 4. TEACHER: RESIGN
@@ -108,50 +118,47 @@ module.exports.resignFromSchool = async (req, res) => {
 
   if (!Number.isSafeInteger(schoolId) || schoolId < 1) {
     return res.status(400).json({
-      error: "Invalid school ID."
+      error: "Invalid school ID.",
     });
   }
 
-  const result =
-    await SchoolTeacherApplications.resignFromSchool(
-      schoolId,
-      req.session.user_id
-    );
+  const result = await SchoolTeacherApplications.resignFromSchool(
+    schoolId,
+    req.session.user_id,
+  );
 
   if (result.recordset[0].affectedRows !== 1) {
     return res.status(409).json({
-      error: "You are not currently accepted in this school."
+      error: "You are not currently accepted in this school.",
     });
   }
 
   return res.status(200).json({
-    message: "You have successfully resigned from this school."
+    message: "You have successfully resigned from this school.",
   });
 };
 // 5. PRINCIPAL: GET PENDING APPLICATIONS
-module.exports.getPendingTeacherApplications = async (
-  req,
-  res
-) => {
+module.exports.getPendingTeacherApplications = async (req, res) => {
   const schoolId = Number(req.params.schoolId);
   const page = Number(req.query.page) || 1;
 
   if (
-    !Number.isSafeInteger(schoolId) || schoolId < 1 ||
-    !Number.isSafeInteger(page) || page < 1
+    !Number.isSafeInteger(schoolId) ||
+    schoolId < 1 ||
+    !Number.isSafeInteger(page) ||
+    page < 1
   ) {
     return res.status(400).json({
-      error: "Invalid school ID or page number."
+      error: "Invalid school ID or page number.",
     });
   }
 
-  const result =
-    await SchoolTeacherApplications.getPendingTeacherApplications(
-      schoolId,
-      req.session.user_id,
-      page,
-      3
-    );
+  const result = await SchoolTeacherApplications.getPendingTeacherApplications(
+    schoolId,
+    req.session.user_id,
+    page,
+    3,
+  );
 
   const total = result.recordsets[1][0].totalApplications;
 
@@ -159,7 +166,7 @@ module.exports.getPendingTeacherApplications = async (
     applications: result.recordsets[0],
     totalApplications: total,
     currentPage: page,
-    totalPages: Math.ceil(total / 3)
+    totalPages: Math.ceil(total / 3),
   });
 };
 // 6. PRINCIPAL: GET RESIGNED TEACHERS
@@ -168,21 +175,22 @@ module.exports.getResignedTeachers = async (req, res) => {
   const page = Number(req.query.page) || 1;
 
   if (
-    !Number.isSafeInteger(schoolId) || schoolId < 1 ||
-    !Number.isSafeInteger(page) || page < 1
+    !Number.isSafeInteger(schoolId) ||
+    schoolId < 1 ||
+    !Number.isSafeInteger(page) ||
+    page < 1
   ) {
     return res.status(400).json({
-      error: "Invalid school ID or page number."
+      error: "Invalid school ID or page number.",
     });
   }
 
-  const result =
-    await SchoolTeacherApplications.getResignedTeachers(
-      schoolId,
-      req.session.user_id,
-      page,
-      3
-    );
+  const result = await SchoolTeacherApplications.getResignedTeachers(
+    schoolId,
+    req.session.user_id,
+    page,
+    3,
+  );
 
   const total = result.recordsets[1][0].totalResigned;
 
@@ -190,36 +198,32 @@ module.exports.getResignedTeachers = async (req, res) => {
     teachers: result.recordsets[0],
     totalTeachers: total,
     currentPage: page,
-    totalPages: Math.ceil(total / 3)
+    totalPages: Math.ceil(total / 3),
   });
 };
 // 7. PRINCIPAL: APPROVE TEACHER
 module.exports.approveTeacher = async (req, res) => {
   const applicationId = Number(req.params.applicationId);
 
-  if (
-    !Number.isSafeInteger(applicationId) ||
-    applicationId < 1
-  ) {
+  if (!Number.isSafeInteger(applicationId) || applicationId < 1) {
     return res.status(400).json({
-      error: "Invalid application ID."
+      error: "Invalid application ID.",
     });
   }
 
-  const result =
-    await SchoolTeacherApplications.approveTeacher(
-      applicationId,
-      req.session.user_id
-    );
+  const result = await SchoolTeacherApplications.approveTeacher(
+    applicationId,
+    req.session.user_id,
+  );
 
   if (result.recordset[0].affectedRows !== 1) {
     return res.status(409).json({
-      error: "Application not found, not owned by you, or already reviewed."
+      error: "Application not found, not owned by you, or already reviewed.",
     });
   }
 
   return res.status(200).json({
-    message: "Teacher approved successfully."
+    message: "Teacher approved successfully.",
   });
 };
 // 8. PRINCIPAL: DENY TEACHER
@@ -228,12 +232,9 @@ module.exports.denyTeacher = async (req, res) => {
 
   const { denialMessage } = req.body || {};
 
-  if (
-    !Number.isSafeInteger(applicationId) ||
-    applicationId < 1
-  ) {
+  if (!Number.isSafeInteger(applicationId) || applicationId < 1) {
     return res.status(400).json({
-      error: "Invalid application ID."
+      error: "Invalid application ID.",
     });
   }
 
@@ -243,24 +244,23 @@ module.exports.denyTeacher = async (req, res) => {
     denialMessage.trim().length > 1000
   ) {
     return res.status(400).json({
-      error: "Please provide a denial message (maximum 1000 characters)."
+      error: "Please provide a denial message (maximum 1000 characters).",
     });
   }
 
-  const result =
-    await SchoolTeacherApplications.denyTeacher(
-      applicationId,
-      req.session.user_id,
-      denialMessage.trim()
-    );
+  const result = await SchoolTeacherApplications.denyTeacher(
+    applicationId,
+    req.session.user_id,
+    denialMessage.trim(),
+  );
 
   if (result.recordset[0].affectedRows !== 1) {
     return res.status(409).json({
-      error: "Application not found, not owned by you, or already reviewed."
+      error: "Application not found, not owned by you, or already reviewed.",
     });
   }
 
   return res.status(200).json({
-    message: "Teacher application denied successfully."
+    message: "Teacher application denied successfully.",
   });
 };
