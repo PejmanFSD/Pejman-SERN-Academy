@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import {useNavigate} from "react-router-dom";
 
 export default function CreateSchool() {
   const [formData, setFormData] = useState({
@@ -18,6 +19,7 @@ export default function CreateSchool() {
   const [selectedSubjects, setSelectedSubjects] = useState([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState("");
   const [showSubjectForm, setShowSubjectForm] = useState(false);
+  const navigate = useNavigate();
 
   const handleChange = (e) => {
     setError("");
@@ -260,7 +262,13 @@ export default function CreateSchool() {
               >
                 <option value="">Select a subject</option>
                 {availableSubjects.map((subject) => (
-                  <option key={subject.subject_id} value={subject.subject_id}>
+                  <option
+                    key={subject.subject_id}
+                    value={subject.subject_id}
+                    disabled={selectedSubjects.some(
+                      (s) => s.subject_id === subject.subject_id,
+                    )}
+                  >
                     {subject.subject_name}
                   </option>
                 ))}
@@ -302,6 +310,7 @@ export default function CreateSchool() {
         </ul>
       )}
       <button type="submit">Submit for approval</button>
+      <button onClick={() => navigate("/")}>Cancel</button>
       {message && <p>{message}</p>}
       {error && <p style={{ color: "red" }}>{error}</p>}
     </form>

@@ -511,6 +511,9 @@ export default function EditProfile({
                         <option
                           key={subject.subject_id}
                           value={subject.subject_id}
+                          disabled={expertise.some(
+                            (s) => s.subject_id === subject.subject_id,
+                          )}
                         >
                           {subject.subject_name}
                         </option>
