@@ -138,6 +138,32 @@ module.exports.rejectApplication = async (req, res) => {
   });
 };
 
+module.exports.getApplicationDetails = async (req, res) => {
+  const applicationId = Number(req.params.applicationId);
+
+  if (!Number.isSafeInteger(applicationId) || applicationId < 1) {
+    return res.status(400).json({
+      error: "Invalid application ID.",
+    });
+  }
+
+  const result = await Schools.getApplicationDetails(applicationId);
+
+  const school = result.recordsets[0][0];
+
+  if (!school) {
+    return res.status(404).json({
+      error: "School application not found.",
+    });
+  }
+
+  school.subjects = result.recordsets[1];
+
+  return res.status(200).json({
+    school,
+  });
+};
+
 module.exports.getMySchools = async (req, res) => {
   const result = await Schools.getMySchools(req.session.user_id);
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import SchoolDetails from "../schools/SchoolDetails";
 
 export default function ApprovingSchoolsByAdmins({
   rejectingSchoolId,
@@ -15,6 +16,7 @@ export default function ApprovingSchoolsByAdmins({
   const [rejectionReason, setRejectionReason] = useState("");
   // const [approvingSchoolId, setApprovingSchoolId] = useState(null);
   const [isRejecting, setIsRejecting] = useState(false);
+  const [selectedApplicationId, setSelectedApplicationId] = useState(null);
 
   // Fetch pending school applications when the component mounts
   useEffect(() => {
@@ -79,7 +81,9 @@ export default function ApprovingSchoolsByAdmins({
   const approveApplicationNo = () => {
     setApprovingSchoolId(null);
   };
-
+  const handleBackFromDetails = () => {
+    setSelectedApplicationId(null);
+  };
   const submitRejection = async (applicationId) => {
     const reason = rejectionReason.trim();
 
@@ -135,7 +139,15 @@ export default function ApprovingSchoolsByAdmins({
   if (loading) {
     return <p>Loading pending school applications...</p>;
   }
-
+  // Render school details when a school is selected
+  if (selectedApplicationId !== null) {
+    return (
+      <SchoolDetails
+        applicationId={selectedApplicationId}
+        onBack={handleBackFromDetails}
+      />
+    );
+  }
   return (
     <div>
       <h3>The Waiting Schools</h3>
@@ -159,11 +171,7 @@ export default function ApprovingSchoolsByAdmins({
               <tr>
                 <th style={cellStyle}>School Name</th>
                 <th style={cellStyle}>Principal</th>
-                <th style={cellStyle}>Country</th>
-                <th style={cellStyle}>City</th>
-                <th style={cellStyle}>Address</th>
-                <th style={cellStyle}>Zip Code</th>
-                <th style={cellStyle}>Number of subjects</th>
+                <th style={cellStyle}>School Details</th>
                 <th style={cellStyle}>Action</th>
                 <th style={cellStyle}>Reconsideration Message</th>
               </tr>
@@ -174,11 +182,14 @@ export default function ApprovingSchoolsByAdmins({
                 <tr key={app.id}>
                   <td style={cellStyle}>{app.school_name}</td>
                   <td style={cellStyle}>{app.principal_username}</td>
-                  <td style={cellStyle}>{app.country_name}</td>
-                  <td style={cellStyle}>{app.city}</td>
-                  <td style={cellStyle}>{app.address}</td>
-                  <td style={cellStyle}>{app.zip_code || "—"}</td>
-                  <td>{app.number_of_subjects}</td>
+                  <td>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedApplicationId(app.id)}
+                    >
+                      School's Details
+                    </button>
+                  </td>
                   <td>
                     <button
                       type="button"

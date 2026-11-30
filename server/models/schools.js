@@ -125,8 +125,7 @@ module.exports.approveApplication = async (applicationId, adminId) => {
     // 1. Get the pending application
     const applicationResult = await transaction
       .request()
-      .input("id", sql.Int, applicationId)
-      .query(`
+      .input("id", sql.Int, applicationId).query(`
         SELECT *
         FROM dbo.SchoolApplications WITH (UPDLOCK, HOLDLOCK)
         WHERE id = @id AND status = 'Pending';
@@ -135,9 +134,7 @@ module.exports.approveApplication = async (applicationId, adminId) => {
     const application = applicationResult.recordset[0];
 
     if (!application) {
-      const error = new Error(
-        "Application not found or already reviewed."
-      );
+      const error = new Error("Application not found or already reviewed.");
       error.statusCode = 409;
       throw error;
     }
@@ -151,8 +148,7 @@ module.exports.approveApplication = async (applicationId, adminId) => {
       .input("countryCode", sql.Char(2), application.country_code)
       .input("city", sql.NVarChar(100), application.city)
       .input("address", sql.NVarChar(255), application.address)
-      .input("zipCode", sql.NVarChar(20), application.zip_code)
-      .query(`
+      .input("zipCode", sql.NVarChar(20), application.zip_code).query(`
         INSERT INTO dbo.Schools (
           application_id,
           school_name,
@@ -179,8 +175,7 @@ module.exports.approveApplication = async (applicationId, adminId) => {
     await transaction
       .request()
       .input("schoolId", sql.Int, schoolId)
-      .input("applicationId", sql.Int, application.id)
-      .query(`
+      .input("applicationId", sql.Int, application.id).query(`
         INSERT INTO dbo.SchoolSubjects (
           school_id,
           subject_id
@@ -196,8 +191,7 @@ module.exports.approveApplication = async (applicationId, adminId) => {
     const updateResult = await transaction
       .request()
       .input("id", sql.Int, application.id)
-      .input("adminId", sql.Int, adminId)
-      .query(`
+      .input("adminId", sql.Int, adminId).query(`
         UPDATE dbo.SchoolApplications
         SET status = 'Approved',
             reviewed_by = @adminId,
@@ -209,7 +203,7 @@ module.exports.approveApplication = async (applicationId, adminId) => {
 
     if (updateResult.recordset[0].affectedRows !== 1) {
       const error = new Error(
-        "The application could not be marked as approved."
+        "The application could not be marked as approved.",
       );
       error.statusCode = 409;
       throw error;
@@ -426,4 +420,46 @@ module.exports.reconsiderApplication = async (
   return {
     message: "School application resubmitted for reconsideration.",
   };
+};
+
+module.exports.getApplicationDetails = async (applicationId) => {
+  const pool = await connectDB();
+
+  return pool.request().input("applicationId", sql.Int, applicationId).query(`
+      -- Get the school application details
+      SELECT
+        sa.id,
+        sa.school_name,
+        u.username AS principal_username,
+        c.country_name,
+        sa.city,
+        sa.address,
+        sa.zip_code
+      FROM dbo.SchoolApplications AS sa
+
+      INNER JOIN dbo.Users AS u
+        ON u.user_id = sa.principal_id
+
+      INNER JOIN dbo.Countries AS c
+        ON c.country_code = sa.country_code
+
+      WHERE sa.id = @applicationId;
+
+      -- Get the subjects selected for this application
+      SELECT
+        s.subject_id,
+        s.subject_name,
+        sc.category_name
+      FROM dbo.SchoolApplicationSubjects AS sas
+
+      INNER JOIN dbo.Subjects AS s
+        ON s.subject_id = sas.subject_id
+
+      INNER JOIN dbo.SubjectCategories AS sc
+        ON sc.category_id = s.category_id
+
+      WHERE sas.application_id = @applicationId
+
+      ORDER BY sc.category_name, s.subject_name;
+    `);
 };

@@ -16,6 +16,12 @@ router.get(
   requireRole("Admin"),
   catchAsync(schoolsController.getPendingApplications)
 );
+// Admins sees the pending applications
+router.get(
+  "/applications/:applicationId/details",
+  requireRole("Admin"),
+  schoolsController.getApplicationDetails
+);
 // Admins approve applications
 router.patch(
   "/applications/:id/approve",
