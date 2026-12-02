@@ -2,6 +2,18 @@ import { useState, useEffect, useRef } from "react";
 import { useParams } from "react-router-dom";
 import CreateG5CardForm from "./CreateG5CardForm";
 import Card from "./Card";
+import BigBox from "./images/BigBox.png";
+import BoxEmpty from "./images/BoxEmpty.png";
+import Box01Card from "./images/Box01Card.png";
+import Box02Cards from "./images/Box02Cards.png";
+import Box03Cards from "./images/Box03Cards.png";
+import Box04Cards from "./images/Box04Cards.png";
+import Box05Cards from "./images/Box05Cards.png";
+import Box06Cards from "./images/Box06Cards.png";
+import Box07Cards from "./images/Box07Cards.png";
+import Box08Cards from "./images/Box08Cards.png";
+import Box09Cards from "./images/Box09Cards.png";
+import Box10Cards from "./images/Box10Cards.png";
 
 export default function G5Box({ error, setError, isEditing, setIsEditing }) {
   const { boxId } = useParams();
@@ -422,6 +434,216 @@ export default function G5Box({ error, setError, isEditing, setIsEditing }) {
       <div>------------------------------------------------------</div>
       <div>revealedCardId: {revealedCardId}</div>
       <h1>{box.box_name}</h1>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "row",
+          justifyContent: "center",
+        }}
+      >
+        {/* Rendering the images of the boxes */}
+        {/* Starting Area */}
+        <div>
+          <img
+            src={BigBox}
+            style={{
+              display: "flex",
+              width: "100px",
+              marginLeft: "30px",
+              opacity: !isBox0Shown || cardsNumInBox0 === 0 ? 0.3 : 1,
+            }}
+          />
+          <div style={{ marginLeft: "30px" }}>Starting Area</div>
+        </div>
+        {/* Box1 */}
+        <div>
+          <img
+            src={
+              cardsNumInBox1 === 0
+                ? BoxEmpty
+                : cardsNumInBox1 === 1
+                  ? Box01Card
+                  : cardsNumInBox1 === 2
+                    ? Box02Cards
+                    : cardsNumInBox1 === 3
+                      ? Box03Cards
+                      : cardsNumInBox1 === 4
+                        ? Box04Cards
+                        : cardsNumInBox1 === 5
+                          ? Box05Cards
+                          : cardsNumInBox1 === 6
+                            ? Box06Cards
+                            : cardsNumInBox1 === 7
+                              ? Box07Cards
+                              : cardsNumInBox1 === 8
+                                ? Box08Cards
+                                : cardsNumInBox1 === 9
+                                  ? Box09Cards
+                                  : cardsNumInBox1 > 9 && Box10Cards
+            }
+            style={{
+              display: "flex",
+              width: "100px",
+              marginLeft: "30px",
+              opacity: !isBox1Shown || cardsNumInBox1 === 0 ? 0.3 : 1,
+            }}
+          />
+          <div style={{ marginLeft: "30px" }}>Box 01</div>
+        </div>
+        {/* Box2 */}
+        <div>
+          <img
+            src={
+              cardsNumInBox2 === 0
+                ? BoxEmpty
+                : cardsNumInBox2 === 1
+                  ? Box01Card
+                  : cardsNumInBox2 === 2
+                    ? Box02Cards
+                    : cardsNumInBox2 === 3
+                      ? Box03Cards
+                      : cardsNumInBox2 === 4
+                        ? Box04Cards
+                        : cardsNumInBox2 === 5
+                          ? Box05Cards
+                          : cardsNumInBox2 === 6
+                            ? Box06Cards
+                            : cardsNumInBox2 === 7
+                              ? Box07Cards
+                              : cardsNumInBox2 === 8
+                                ? Box08Cards
+                                : cardsNumInBox2 === 9
+                                  ? Box09Cards
+                                  : cardsNumInBox2 > 9 && Box10Cards
+            }
+            style={{
+              display: "flex",
+              width: "100px",
+              marginLeft: "30px",
+              opacity: !isBox2Shown || cardsNumInBox2 === 0 ? 0.3 : 1,
+            }}
+          />
+          <div style={{ marginLeft: "30px" }}>Box 02</div>
+        </div>
+        {/* Box3 */}
+        <div>
+          <img
+            src={
+              cardsNumInBox3 === 0
+                ? BoxEmpty
+                : cardsNumInBox3 === 1
+                  ? Box01Card
+                  : cardsNumInBox3 === 2
+                    ? Box02Cards
+                    : cardsNumInBox3 === 3
+                      ? Box03Cards
+                      : cardsNumInBox3 === 4
+                        ? Box04Cards
+                        : cardsNumInBox3 === 5
+                          ? Box05Cards
+                          : cardsNumInBox3 === 6
+                            ? Box06Cards
+                            : cardsNumInBox3 === 7
+                              ? Box07Cards
+                              : cardsNumInBox3 === 8
+                                ? Box08Cards
+                                : cardsNumInBox3 === 9
+                                  ? Box09Cards
+                                  : cardsNumInBox3 > 9 && Box10Cards
+            }
+            style={{
+              display: "flex",
+              width: "100px",
+              marginLeft: "30px",
+              opacity: !isBox3Shown || cardsNumInBox3 === 0 ? 0.3 : 1,
+            }}
+          />
+          <div style={{ marginLeft: "30px" }}>Box 03</div>
+        </div>
+        {/* Box4 */}
+        <div>
+          <img
+            src={
+              cardsNumInBox4 === 0
+                ? BoxEmpty
+                : cardsNumInBox4 === 1
+                  ? Box01Card
+                  : cardsNumInBox4 === 2
+                    ? Box02Cards
+                    : cardsNumInBox4 === 3
+                      ? Box03Cards
+                      : cardsNumInBox4 === 4
+                        ? Box04Cards
+                        : cardsNumInBox4 === 5
+                          ? Box05Cards
+                          : cardsNumInBox4 === 6
+                            ? Box06Cards
+                            : cardsNumInBox4 === 7
+                              ? Box07Cards
+                              : cardsNumInBox4 === 8
+                                ? Box08Cards
+                                : cardsNumInBox4 === 9
+                                  ? Box09Cards
+                                  : cardsNumInBox4 > 9 && Box10Cards
+            }
+            style={{
+              display: "flex",
+              width: "100px",
+              marginLeft: "30px",
+              opacity: !isBox4Shown || cardsNumInBox4 === 0 ? 0.3 : 1,
+            }}
+          />
+          <div style={{ marginLeft: "30px" }}>Box 04</div>
+        </div>
+        {/* Box5 */}
+        <div>
+          <img
+            src={
+              cardsNumInBox5 === 0
+                ? BoxEmpty
+                : cardsNumInBox5 === 1
+                  ? Box01Card
+                  : cardsNumInBox5 === 2
+                    ? Box02Cards
+                    : cardsNumInBox5 === 3
+                      ? Box03Cards
+                      : cardsNumInBox5 === 4
+                        ? Box04Cards
+                        : cardsNumInBox5 === 5
+                          ? Box05Cards
+                          : cardsNumInBox5 === 6
+                            ? Box06Cards
+                            : cardsNumInBox5 === 7
+                              ? Box07Cards
+                              : cardsNumInBox5 === 8
+                                ? Box08Cards
+                                : cardsNumInBox5 === 9
+                                  ? Box09Cards
+                                  : cardsNumInBox5 > 9 && Box10Cards
+            }
+            style={{
+              display: "flex",
+              width: "100px",
+              marginLeft: "30px",
+              opacity: !isBox5Shown || cardsNumInBox5 === 0 ? 0.3 : 1,
+            }}
+          />
+          <div style={{ marginLeft: "30px" }}>Box 05</div>
+        </div>
+        {/* Repository */}
+        <div>
+          <img
+            src={BigBox}
+            style={{
+              display: "flex",
+              width: "100px",
+              marginLeft: "30px",
+              opacity: !isBox6Shown || cardsNumInBox6 === 0 ? 0.3 : 1,
+            }}
+          />
+          <div style={{ marginLeft: "30px" }}>Repository</div>
+        </div>
+      </div>
       {!isCreatingCard &&
         !isReturningToBox1FromRepository &&
         !isCreatingCard &&
