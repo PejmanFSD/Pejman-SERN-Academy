@@ -7,7 +7,15 @@ const { requireRole } = require("../middleware");
 router.get(
   "/my-approved-schools",
   requireRole("Teacher"),
-  teachersController.getMyApprovedSchools
+  teachersController.getMyApprovedSchools,
 );
+
+router.get(
+  "/schools/:schoolId/eligible-subjects",
+  requireRole("Teacher"),
+  teachersController.getEligibleSubjects,
+);
+
+router.post("/classes", requireRole("Teacher"), teachersController.createClass);
 
 module.exports = router;

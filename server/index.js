@@ -16,7 +16,7 @@ const todosRoutes = require("./routes/todos");
 const schoolsRoutes = require("./routes/schools");
 const schoolTeacherRoutes = require("./routes/schoolTeacherApplications");
 const subjectRoutes = require("./routes/subjects");
-const teacherRoutes = require("./routes/teachers");
+const teachersRoutes = require("./routes/teachers");
 const teacherExpertiseRoutes = require("./routes/teacherExpertise");
 const teacherSchoolsRoutes = require("./routes/teacherSchools");
 
@@ -48,7 +48,7 @@ app.use("/todos", todosRoutes);
 app.use("/schools", schoolsRoutes);
 app.use("/", schoolTeacherRoutes);
 app.use("/", subjectRoutes);
-app.use("/teachers", teacherRoutes);
+app.use("/teachers", teachersRoutes);
 app.use("/teachers", teacherExpertiseRoutes);
 app.use("/teacher", teacherSchoolsRoutes);
 // Test route
