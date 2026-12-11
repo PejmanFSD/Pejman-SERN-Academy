@@ -57,4 +57,23 @@ router.patch(
   requireRole("Principal"),
   catchAsync(controller.denyTeacher)
 );
+// PRINCIPAL: GET PENDING NEW CLASSES
+router.get(
+  "/principal/classes/pending",
+  requireRole("Principal"),
+  catchAsync(controller.getPendingNewClasses)
+);
+// PRINCIPAL: APPROVE A NEW CLASS
+router.patch(
+  "/principal/classes/:classId/approve",
+  requireRole("Principal"),
+  catchAsync(controller.approveClass)
+);
+// PRINCIPAL: DENY A NEW CLASS
+router.patch(
+  "/principal/classes/:classId/deny",
+  requireRole("Principal"),
+  catchAsync(controller.denyClass)
+);
+
 module.exports = router;

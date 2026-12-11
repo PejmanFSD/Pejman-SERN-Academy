@@ -264,3 +264,94 @@ module.exports.denyTeacher = async (req, res) => {
     message: "Teacher application denied successfully.",
   });
 };
+// 9. PRINCIPAL: GET PENDING NEW CLASSES
+module.exports.getPendingNewClasses = async (req, res) => {
+  const page = Number(req.query.page) || 1;
+
+  if (!Number.isSafeInteger(page) || page < 1) {
+    return res.status(400).json({
+      error: "Invalid page number.",
+    });
+  }
+
+  const result =
+    await SchoolTeacherApplications.getPendingNewClasses(
+      req.session.user_id,
+      page,
+      3,
+    );
+
+  const total = result.recordsets[1][0].totalClasses;
+
+  return res.status(200).json({
+    classes: result.recordsets[0],
+    totalClasses: total,
+    currentPage: page,
+    totalPages: Math.ceil(total / 3),
+  });
+};
+// 10. PRINCIPAL: APPROVE A NEW CLASS
+module.exports.approveClass = async (req, res) => {
+  const classId = Number(req.params.classId);
+
+  if (!Number.isSafeInteger(classId) || classId < 1) {
+    return res.status(400).json({
+      error: "Invalid class ID.",
+    });
+  }
+
+  const result = await SchoolTeacherApplications.approveClass(
+    classId,
+    req.session.user_id,
+  );
+
+  if (result.recordset[0].affectedRows !== 1) {
+    return res.status(409).json({
+      error:
+        "Class not found, not owned by you, or already reviewed.",
+    });
+  }
+
+  return res.status(200).json({
+    message: "Class approved successfully.",
+  });
+};
+// 11. PRINCIPAL: DENY A NEW CLASS
+module.exports.denyClass = async (req, res) => {
+  const classId = Number(req.params.classId);
+  const { denialReason } = req.body || {};
+
+  if (!Number.isSafeInteger(classId) || classId < 1) {
+    return res.status(400).json({
+      error: "Invalid class ID.",
+    });
+  }
+
+  if (
+    typeof denialReason !== "string" ||
+    !denialReason.trim() ||
+    denialReason.trim().length > 1000
+  ) {
+    return res.status(400).json({
+      error:
+        "Please provide a denial reason (maximum 1000 characters).",
+    });
+  }
+
+  const result = await SchoolTeacherApplications.denyClass(
+    classId,
+    req.session.user_id,
+    denialReason.trim(),
+  );
+
+  if (result.recordset[0].affectedRows !== 1) {
+    return res.status(409).json({
+      error:
+        "Class not found, not owned by you, or already reviewed.",
+    });
+  }
+
+  return res.status(200).json({
+    message: "Class denied successfully.",
+  });
+};

@@ -364,3 +364,117 @@ module.exports.denyTeacher = async (
       SELECT @@ROWCOUNT AS affectedRows;
     `);
 };
+// 9. GET PENDING NEW CLASSES FOR A PRINCIPAL
+module.exports.getPendingNewClasses = async (
+  principalId,
+  page,
+  pageSize = 3,
+) => {
+  const pool = await connectDB();
+
+  return pool
+    .request()
+    .input("principalId", sql.Int, principalId)
+    .input("offset", sql.Int, (page - 1) * pageSize)
+    .input("pageSize", sql.Int, pageSize)
+    .query(`
+      SELECT
+        cl.class_id,
+        cl.class_name,
+        cl.capacity,
+        cl.status,
+        cl.request_type,
+        cl.created_at,
+        cl.teacher_id,
+        u.username AS teacher_username,
+        cl.school_id,
+        s.school_name,
+        cl.subject_id,
+        sub.subject_name,
+        sc.category_name
+      FROM dbo.Classes AS cl
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+      INNER JOIN dbo.Users AS u
+        ON u.user_id = cl.teacher_id
+      INNER JOIN dbo.Subjects AS sub
+        ON sub.subject_id = cl.subject_id
+      INNER JOIN dbo.SubjectCategories AS sc
+        ON sc.category_id = sub.category_id
+      WHERE
+        s.principal_id = @principalId
+        AND cl.status = 'Pending'
+        AND cl.request_type = 'New'
+      ORDER BY cl.created_at ASC, cl.class_id ASC
+      OFFSET @offset ROWS
+      FETCH NEXT @pageSize ROWS ONLY;
+
+      SELECT COUNT(*) AS totalClasses
+      FROM dbo.Classes AS cl
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+      WHERE
+        s.principal_id = @principalId
+        AND cl.status = 'Pending'
+        AND cl.request_type = 'New';
+    `);
+};
+// 10. APPROVE A NEW CLASS
+module.exports.approveClass = async (classId, principalId) => {
+  const pool = await connectDB();
+
+  return pool
+    .request()
+    .input("classId", sql.Int, classId)
+    .input("principalId", sql.Int, principalId)
+    .query(`
+      UPDATE cl
+      SET
+        status = 'Approved',
+        reviewed_by = @principalId,
+        reviewed_at = SYSUTCDATETIME(),
+        denial_reason = NULL
+      FROM dbo.Classes AS cl
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+      WHERE
+        cl.class_id = @classId
+        AND s.principal_id = @principalId
+        AND cl.status = 'Pending'
+        AND cl.request_type = 'New';
+
+      SELECT @@ROWCOUNT AS affectedRows;
+    `);
+};
+// 11. DENY A NEW CLASS
+module.exports.denyClass = async (
+  classId,
+  principalId,
+  denialReason,
+) => {
+  const pool = await connectDB();
+
+  return pool
+    .request()
+    .input("classId", sql.Int, classId)
+    .input("principalId", sql.Int, principalId)
+    .input("denialReason", sql.NVarChar(1000), denialReason)
+    .query(`
+      UPDATE cl
+      SET
+        status = 'Denied',
+        denial_reason = @denialReason,
+        reviewed_by = @principalId,
+        reviewed_at = SYSUTCDATETIME()
+      FROM dbo.Classes AS cl
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+      WHERE
+        cl.class_id = @classId
+        AND s.principal_id = @principalId
+        AND cl.status = 'Pending'
+        AND cl.request_type = 'New';
+
+      SELECT @@ROWCOUNT AS affectedRows;
+    `);
+};
