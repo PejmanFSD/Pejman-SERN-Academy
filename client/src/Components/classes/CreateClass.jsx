@@ -12,6 +12,9 @@ export default function CreateClass() {
     schoolId: "",
     subjectId: "",
     capacity: "",
+    numberOfSessions: "",
+    startDate: "",
+    endDate: "",
   });
 
   const [loading, setLoading] = useState(true);
@@ -136,6 +139,9 @@ export default function CreateClass() {
           schoolId: Number(formData.schoolId),
           subjectId: Number(formData.subjectId),
           capacity: Number(formData.capacity),
+          numberOfSessions: Number(formData.numberOfSessions),
+          startDate: formData.startDate,
+          endDate: formData.endDate,
         }),
       });
 
@@ -248,6 +254,44 @@ export default function CreateClass() {
               onChange={handleChange}
               min="1"
               step="1"
+              required
+            />
+          </div>
+
+          <div>
+            <label htmlFor="numberOfSessions">Number of Sessions</label>
+            <input
+              type="number"
+              id="numberOfSessions"
+              name="numberOfSessions"
+              min="1"
+              value={formData.numberOfSessions}
+              onChange={handleChange}
+              required
+            />
+          </div>
+
+          <div>
+            <label htmlFor="startDate">Start Date</label>
+            <input
+              type="date"
+              id="startDate"
+              name="startDate"
+              value={formData.startDate}
+              onChange={handleChange}
+              required
+            />
+          </div>
+
+          <div>
+            <label htmlFor="endDate">End Date</label>
+            <input
+              type="date"
+              id="endDate"
+              name="endDate"
+              min={formData.startDate || undefined}
+              value={formData.endDate}
+              onChange={handleChange}
               required
             />
           </div>

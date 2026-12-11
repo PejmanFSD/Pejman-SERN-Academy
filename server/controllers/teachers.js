@@ -34,7 +34,15 @@ module.exports.getEligibleSubjects = catchAsync(async (req, res) => {
 module.exports.createClass = catchAsync(async (req, res) => {
   const teacherId = req.session.user_id;
 
-  const { className, schoolId, subjectId, capacity } = req.body;
+  const {
+    className,
+    schoolId,
+    subjectId,
+    capacity,
+    numberOfSessions,
+    startDate,
+    endDate,
+  } = req.body || {};
 
   if (!className || !className.trim()) {
     return res.status(400).json({
@@ -63,14 +71,57 @@ module.exports.createClass = catchAsync(async (req, res) => {
       message: "Capacity must be a positive integer.",
     });
   }
+  // Validate the number of sessions.
+  if (
+    !Number.isSafeInteger(Number(numberOfSessions)) ||
+    Number(numberOfSessions) <= 0
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "The number of sessions must be a positive integer.",
+    });
+  }
+  // Validate the date format (YYYY-MM-DD).
+  const isValidDateFormat = (value) =>
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
-  const result = await Teachers.createClass({
-    teacherId,
-    className: className.trim(),
-    schoolId: Number(schoolId),
-    subjectId: Number(subjectId),
-    capacity: Number(capacity),
-  });
+  if (!isValidDateFormat(startDate) || !isValidDateFormat(endDate)) {
+    return res.status(400).json({
+      success: false,
+      message: "Please provide valid start and end dates.",
+    });
+  }
+  // Calculate the number of days between the dates.
+  const start = new Date(`${startDate}T00:00:00Z`);
+  const end = new Date(`${endDate}T00:00:00Z`);
+
+  const daysBetween = (end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24);
+
+  if (daysBetween <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "The end date must be after the start date.",
+    });
+  }
+  if (Number(numberOfSessions) >= daysBetween) {
+    return res.status(400).json({
+      success: false,
+      message: `The number of sessions must be less than the ${daysBetween} days between the start and end dates.`,
+    });
+  }
+const result = await Teachers.createClass({
+  teacherId: req.session.user_id,
+  className: className.trim(),
+  schoolId,
+  subjectId,
+  capacity,
+  numberOfSessions: Number(numberOfSessions),
+  startDate,
+  endDate,
+});
 
   return res.status(201).json({
     success: true,

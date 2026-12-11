@@ -66,6 +66,9 @@ module.exports.createClass = async ({
   schoolId,
   subjectId,
   capacity,
+  numberOfSessions,
+  startDate,
+  endDate,
 }) => {
   const pool = await connectDB();
 
@@ -75,7 +78,10 @@ module.exports.createClass = async ({
     .input("className", sql.NVarChar(200), className)
     .input("schoolId", sql.Int, schoolId)
     .input("subjectId", sql.Int, subjectId)
-    .input("capacity", sql.Int, capacity).query(`
+    .input("capacity", sql.Int, capacity)
+    .input("numberOfSessions", sql.Int, numberOfSessions)
+    .input("startDate", sql.Date, startDate)
+    .input("endDate", sql.Date, endDate).query(`
       -- Verify that the teacher has an approved relationship
       -- with the selected school and is qualified for its subject.
       IF NOT EXISTS (
@@ -100,23 +106,29 @@ module.exports.createClass = async ({
 
       -- Insert the new class.
       INSERT INTO dbo.Classes (
-        class_name,
-        capacity,
-        subject_id,
-        teacher_id,
-        school_id,
-        status,
-        request_type
+          class_name,
+          capacity,
+          subject_id,
+          teacher_id,
+          school_id,
+          number_of_sessions,
+          start_date,
+          end_date,
+          status,
+          request_type
       )
       OUTPUT INSERTED.class_id
       VALUES (
-        @className,
-        @capacity,
-        @subjectId,
-        @teacherId,
-        @schoolId,
-        'Pending',
-        'New'
+          @className,
+          @capacity,
+          @subjectId,
+          @teacherId,
+          @schoolId,
+          @numberOfSessions,
+          @startDate,
+          @endDate,
+          'Pending',
+          'New'
       );
     `);
 };
