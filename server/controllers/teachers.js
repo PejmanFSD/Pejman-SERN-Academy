@@ -129,3 +129,32 @@ const result = await Teachers.createClass({
     classId: result.recordset[0].class_id,
   });
 });
+// GET ALL CLASSES BELONGING TO THE LOGGED-IN TEACHER
+module.exports.getMyClasses = catchAsync(async (req, res) => {
+  const page = Number(req.query.page) || 1;
+
+  if (!Number.isSafeInteger(page) || page < 1) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid page number.",
+    });
+  }
+
+  const pageSize = 6;
+  const result = await Teachers.getMyClasses(
+    req.session.user_id,
+    page,
+    pageSize
+  );
+
+  const classes = result.recordsets[0];
+  const totalClasses = result.recordsets[1][0].totalClasses;
+
+  return res.status(200).json({
+    success: true,
+    classes,
+    totalClasses,
+    currentPage: page,
+    totalPages: Math.ceil(totalClasses / pageSize),
+  });
+});

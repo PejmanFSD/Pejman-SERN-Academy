@@ -17,6 +17,7 @@ import TeacherSchools from "./Components/schools/TeacherSchools";
 import TeacherSchoolDetails from "./Components/schools/TeacherSchoolDetails";
 import CreateClass from "./Components/classes/CreateClass";
 import PendingClasses from "./Components/classes/PendingClasses";
+import MyClasses from "./Components/classes/MyClasses";
 
 // import AboutAcademy from "./Components/AboutAcademy";
 import "./App.css";
@@ -207,7 +208,6 @@ export default function App() {
               </ProtectedRoute>
             }
           />
-
           <Route
             path="/all-schools"
             element={
@@ -233,6 +233,17 @@ export default function App() {
             }
           />
           <Route path="/teacher/classes/create" element={<CreateClass />} />
+          <Route
+            path="/teacher/classes"
+            element={
+              <ProtectedRoute
+                currentUser={currentUser}
+                isAuthChecked={isAuthChecked}
+              >
+                <MyClasses />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/profile"
             element={

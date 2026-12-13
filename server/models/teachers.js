@@ -132,3 +132,54 @@ module.exports.createClass = async ({
       );
     `);
 };
+// GET ALL CLASSES BELONGING TO A TEACHER (PAGINATED)
+module.exports.getMyClasses = async (teacherId, page, pageSize = 6) => {
+  const pool = await connectDB();
+
+  return pool.request()
+    .input("teacherId", sql.Int, teacherId)
+    .input("offset", sql.Int, (page - 1) * pageSize)
+    .input("pageSize", sql.Int, pageSize)
+    .query(`
+      SELECT
+        cl.class_id,
+        cl.class_name,
+        cl.capacity,
+        cl.number_of_sessions,
+        cl.start_date,
+        cl.end_date,
+        cl.status,
+        cl.request_type,
+        cl.denial_reason,
+        cl.created_at,
+
+        cl.subject_id,
+        sub.subject_name,
+        sc.category_name,
+
+        cl.school_id,
+        s.school_name
+
+      FROM dbo.Classes AS cl
+
+      INNER JOIN dbo.Subjects AS sub
+        ON sub.subject_id = cl.subject_id
+
+      INNER JOIN dbo.SubjectCategories AS sc
+        ON sc.category_id = sub.category_id
+
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+
+      WHERE cl.teacher_id = @teacherId
+
+      ORDER BY cl.created_at DESC, cl.class_id DESC
+
+      OFFSET @offset ROWS
+      FETCH NEXT @pageSize ROWS ONLY;
+
+      SELECT COUNT(*) AS totalClasses
+      FROM dbo.Classes
+      WHERE teacher_id = @teacherId;
+    `);
+};

@@ -16,6 +16,12 @@ router.get(
   teachersController.getEligibleSubjects,
 );
 
+router.get(
+  "/classes",
+  requireRole("Teacher"),
+  teachersController.getMyClasses
+);
+
 router.post("/classes", requireRole("Teacher"), teachersController.createClass);
 
 module.exports = router;

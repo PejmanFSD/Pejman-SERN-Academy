@@ -1,0 +1,176 @@
+import { useEffect, useState } from "react";
+
+export default function MyClasses() {
+  const [classes, setClasses] = useState([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalClasses, setTotalClasses] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const fetchMyClasses = async () => {
+      try {
+        setLoading(true);
+        setError("");
+        const response = await fetch(
+          `/teachers/classes?page=${currentPage}`,
+          {
+            method: "GET",
+            credentials: "include",
+          }
+        );
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+          throw new Error(
+            "The server returned HTML instead of JSON. Check the backend route."
+          );
+        }
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(
+            data.message || "Could not retrieve your classes."
+          );
+        }
+        setClasses(data.classes || []);
+        setTotalClasses(data.totalClasses || 0);
+        setTotalPages(Math.max(data.totalPages || 0, 1));
+      } catch (err) {
+        setError(err.message || "Something went wrong.");
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchMyClasses();
+  }, [currentPage]);
+
+  const formatDate = (date) => {
+    if (!date) return "—";
+    // Preserve the calendar date without timezone conversion.
+    const datePart = String(date).split("T")[0];
+    const [year, month, day] = datePart.split("-");
+    return `${month}/${day}/${year}`;
+  };
+
+  const getStatusLabel = (status) => {
+    switch (status) {
+      case "Pending":
+        return "Pending";
+      case "Approved":
+        return "Confirmed";
+      case "Denied":
+        return "Denied";
+      default:
+        return status || "Unknown";
+    }
+  };
+
+  if (loading) {
+    return <p>Loading your classes...</p>;
+  }
+
+  return (
+    <div className="my-classes-container">
+      <h2>My Classes</h2>
+      {error && (
+        <p className="error-message">
+          {error}
+        </p>
+      )}
+      {!error && (
+        <>
+          <p>
+            Total classes: {totalClasses}
+          </p>
+          {classes.length === 0 ? (
+            <p>You haven't created any classes yet.</p>
+          ) : (
+            <div className="my-classes-table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Class Name</th>
+                    <th>Subject</th>
+                    <th>School Name</th>
+                    <th>Start Date</th>
+                    <th>End Date</th>
+                    <th>Number of Sessions</th>
+                    <th>Status</th>
+                    <th>Capacity</th>
+                    <th>Detail</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {classes.map((classItem) => (
+                    <tr key={classItem.class_id}>
+                      <td>{classItem.class_name}</td>
+                      <td>
+                        {classItem.category_name} -{" "}
+                        {classItem.subject_name}
+                      </td>
+                      <td>{classItem.school_name}</td>
+                      <td>{formatDate(classItem.start_date)}</td>
+                      <td>{formatDate(classItem.end_date)}</td>
+                      <td>{classItem.number_of_sessions}</td>
+                      <td>
+                        <span
+                          className={`class-status ${
+                            classItem.status?.toLowerCase()
+                          }`}
+                        >
+                          {getStatusLabel(classItem.status)}
+                        </span>
+                        {classItem.status === "Denied" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              // Reconsideration will be implemented later.
+                            }}
+                          >
+                            Reconsider
+                          </button>
+                        )}
+                      </td>
+                      <td>{classItem.capacity}</td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            // Class details will be implemented later.
+                          }}
+                        >
+                          Detail
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {totalClasses > 0 && (
+            <div className="pagination">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((page) => page - 1)}
+              >
+                Previous
+              </button>
+              <span>
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage((page) => page + 1)}
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+};
