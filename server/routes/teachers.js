@@ -16,12 +16,14 @@ router.get(
   teachersController.getEligibleSubjects,
 );
 
-router.get(
-  "/classes",
-  requireRole("Teacher"),
-  teachersController.getMyClasses
-);
+router.get("/classes", requireRole("Teacher"), teachersController.getMyClasses);
 
 router.post("/classes", requireRole("Teacher"), teachersController.createClass);
+
+router.patch(
+  "/classes/:classId/reconsider",
+  requireRole("Teacher"),
+  teachersController.requestClassReconsideration,
+);
 
 module.exports = router;

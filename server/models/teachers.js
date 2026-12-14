@@ -136,11 +136,11 @@ module.exports.createClass = async ({
 module.exports.getMyClasses = async (teacherId, page, pageSize = 6) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("teacherId", sql.Int, teacherId)
     .input("offset", sql.Int, (page - 1) * pageSize)
-    .input("pageSize", sql.Int, pageSize)
-    .query(`
+    .input("pageSize", sql.Int, pageSize).query(`
       SELECT
         cl.class_id,
         cl.class_name,
@@ -181,5 +181,33 @@ module.exports.getMyClasses = async (teacherId, page, pageSize = 6) => {
       SELECT COUNT(*) AS totalClasses
       FROM dbo.Classes
       WHERE teacher_id = @teacherId;
+    `);
+};
+
+module.exports.requestClassReconsideration = async (
+  classId,
+  teacherId,
+  reconsiderationMessage,
+) => {
+  const pool = await connectDB();
+
+  return pool
+    .request()
+    .input("classId", sql.Int, classId)
+    .input("teacherId", sql.Int, teacherId)
+    .input("reconsiderationMessage", sql.NVarChar(1000), reconsiderationMessage)
+    .query(`
+      UPDATE dbo.Classes
+      SET
+        status = 'Pending',
+        request_type = 'Reconsideration',
+        reconsideration_message = @reconsiderationMessage,
+        reconsidered_at = SYSUTCDATETIME()
+      WHERE
+        class_id = @classId
+        AND teacher_id = @teacherId
+        AND status = 'Denied';
+
+      SELECT @@ROWCOUNT AS affectedRows;
     `);
 };
