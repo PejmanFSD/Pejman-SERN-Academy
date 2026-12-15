@@ -481,3 +481,134 @@ module.exports.denyClass = async (
       SELECT @@ROWCOUNT AS affectedRows;
     `);
 };
+module.exports.getPendingClassReconsiderations = async (
+  principalId,
+  page,
+  pageSize = 3
+) => {
+  const pool = await connectDB();
+
+  return pool.request()
+    .input("principalId", sql.Int, principalId)
+    .input("offset", sql.Int, (page - 1) * pageSize)
+    .input("pageSize", sql.Int, pageSize)
+    .query(`
+      SELECT
+        cl.class_id,
+        cl.class_name,
+        cl.capacity,
+        cl.number_of_sessions,
+        cl.start_date,
+        cl.end_date,
+
+        cl.status,
+        cl.request_type,
+        cl.denial_reason,
+        cl.reconsideration_message,
+        cl.reconsidered_at,
+
+        cl.teacher_id,
+        u.username AS teacher_username,
+
+        cl.school_id,
+        s.school_name,
+
+        cl.subject_id,
+        sub.subject_name,
+        sc.category_name
+
+      FROM dbo.Classes AS cl
+
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+
+      INNER JOIN dbo.Users AS u
+        ON u.user_id = cl.teacher_id
+
+      INNER JOIN dbo.Subjects AS sub
+        ON sub.subject_id = cl.subject_id
+
+      INNER JOIN dbo.SubjectCategories AS sc
+        ON sc.category_id = sub.category_id
+
+      WHERE
+        s.principal_id = @principalId
+        AND cl.status = 'Pending'
+        AND cl.request_type = 'Reconsideration'
+
+      ORDER BY
+        cl.reconsidered_at ASC,
+        cl.class_id ASC
+
+      OFFSET @offset ROWS
+      FETCH NEXT @pageSize ROWS ONLY;
+
+      SELECT COUNT(*) AS totalClasses
+      FROM dbo.Classes AS cl
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+      WHERE
+        s.principal_id = @principalId
+        AND cl.status = 'Pending'
+        AND cl.request_type = 'Reconsideration';
+    `);
+};
+
+module.exports.approveClassReconsideration = async (
+  classId,
+  principalId
+) => {
+  const pool = await connectDB();
+
+  return pool.request()
+    .input("classId", sql.Int, classId)
+    .input("principalId", sql.Int, principalId)
+    .query(`
+      UPDATE cl
+      SET
+        status = 'Approved',
+        reviewed_by = @principalId,
+        reviewed_at = SYSUTCDATETIME()
+      FROM dbo.Classes AS cl
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+      WHERE
+        cl.class_id = @classId
+        AND s.principal_id = @principalId
+        AND cl.status = 'Pending'
+        AND cl.request_type = 'Reconsideration';
+
+      SELECT @@ROWCOUNT AS affectedRows;
+    `);
+};
+
+module.exports.denyClassReconsideration = async (
+  classId,
+  principalId,
+  denialReason
+) => {
+  const pool = await connectDB();
+
+  return pool.request()
+    .input("classId", sql.Int, classId)
+    .input("principalId", sql.Int, principalId)
+    .input("denialReason", sql.NVarChar(1000), denialReason)
+    .query(`
+      UPDATE cl
+      SET
+        status = 'Denied',
+        denial_reason = @denialReason,
+        reviewed_by = @principalId,
+        reviewed_at = SYSUTCDATETIME()
+      FROM dbo.Classes AS cl
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+      WHERE
+        cl.class_id = @classId
+        AND s.principal_id = @principalId
+        AND cl.status = 'Pending'
+        AND cl.request_type = 'Reconsideration';
+
+      SELECT @@ROWCOUNT AS affectedRows;
+    `);
+};

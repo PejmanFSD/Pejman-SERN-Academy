@@ -75,5 +75,23 @@ router.patch(
   requireRole("Principal"),
   catchAsync(controller.denyClass)
 );
+// PRINCIPAL: CLASS RECONSIDERATION ROUTES
+router.get(
+  "/principal/classes/reconsiderations",
+  requireRole("Principal"),
+  catchAsync(controller.getPendingClassReconsiderations)
+);
+
+router.patch(
+  "/principal/classes/:classId/reconsideration/approve",
+  requireRole("Principal"),
+  catchAsync(controller.approveClassReconsideration)
+);
+
+router.patch(
+  "/principal/classes/:classId/reconsideration/deny",
+  requireRole("Principal"),
+  catchAsync(controller.denyClassReconsideration)
+);
 
 module.exports = router;

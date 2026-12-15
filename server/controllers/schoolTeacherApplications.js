@@ -355,3 +355,108 @@ module.exports.denyClass = async (req, res) => {
     message: "Class denied successfully.",
   });
 };
+
+module.exports.getPendingClassReconsiderations = async (req, res) => {
+  const page = Number(req.query.page) || 1;
+
+  if (!Number.isSafeInteger(page) || page < 1) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid page number.",
+    });
+  }
+
+  const pageSize = 3;
+
+  const result =
+    await SchoolTeacherApplications.getPendingClassReconsiderations(
+      req.session.user_id,
+      page,
+      pageSize
+    );
+
+  const classes = result.recordsets[0];
+  const totalClasses = result.recordsets[1][0].totalClasses;
+
+  return res.status(200).json({
+    success: true,
+    classes,
+    totalClasses,
+    currentPage: page,
+    totalPages: Math.ceil(totalClasses / pageSize),
+  });
+};
+
+module.exports.approveClassReconsideration = async (req, res) => {
+  const classId = Number(req.params.classId);
+
+  if (!Number.isSafeInteger(classId) || classId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid class ID.",
+    });
+  }
+
+  const result =
+    await SchoolTeacherApplications.approveClassReconsideration(
+      classId,
+      req.session.user_id
+    );
+
+  if (result.recordset[0].affectedRows !== 1) {
+    return res.status(409).json({
+      success: false,
+      message:
+        "The reconsideration request was not found, does not belong to your school, or has already been reviewed.",
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: "Class reconsideration approved successfully.",
+  });
+};
+
+module.exports.denyClassReconsideration = async (req, res) => {
+  const classId = Number(req.params.classId);
+  const { denialReason } = req.body || {};
+
+  if (!Number.isSafeInteger(classId) || classId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid class ID.",
+    });
+  }
+
+  if (
+    typeof denialReason !== "string" ||
+    !denialReason.trim() ||
+    denialReason.trim().length > 1000
+  ) {
+    return res.status(400).json({
+      success: false,
+      message:
+        "Please provide a denial reason (maximum 1000 characters).",
+    });
+  }
+
+  const result =
+    await SchoolTeacherApplications.denyClassReconsideration(
+      classId,
+      req.session.user_id,
+      denialReason.trim()
+    );
+
+  if (result.recordset[0].affectedRows !== 1) {
+    return res.status(409).json({
+      success: false,
+      message:
+        "The reconsideration request was not found, does not belong to your school, or has already been reviewed.",
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: "Class reconsideration denied successfully.",
+  });
+};

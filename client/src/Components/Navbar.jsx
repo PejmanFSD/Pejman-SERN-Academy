@@ -144,6 +144,22 @@ export default function Navbar({
             </button>
           )}
         {currentUser &&
+          currentUser.role === "Principal" &&
+          !error &&
+          !isLoggingOut && (
+            <>
+              <button onClick={() => navigate("/pending-classes")}>
+                Pending Classes
+              </button>
+
+              <button
+                onClick={() => navigate("/principal/class-reconsiderations")}
+              >
+                Class Reconsiderations
+              </button>
+            </>
+          )}
+        {currentUser &&
           location.pathname !== "/G5" &&
           !isLoggingOut &&
           !isDeleting &&
