@@ -211,3 +211,133 @@ module.exports.requestClassReconsideration = async (
       SELECT @@ROWCOUNT AS affectedRows;
     `);
 };
+
+module.exports.assignClassSessions = async (classId, teacherId, sessions) => {
+  const pool = await connectDB();
+  const transaction = new sql.Transaction(pool);
+
+  try {
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+
+    const request = new sql.Request(transaction);
+
+    const classResult = await request
+      .input("classId", sql.Int, classId)
+      .input("teacherId", sql.Int, teacherId).query(`
+        SELECT
+          class_id,
+          number_of_sessions,
+          status
+        FROM dbo.Classes WITH (UPDLOCK, HOLDLOCK)
+        WHERE
+          class_id = @classId
+          AND teacher_id = @teacherId;
+      `);
+
+    if (classResult.recordset.length !== 1) {
+      throw new Error("CLASS_NOT_FOUND");
+    }
+
+    const classInfo = classResult.recordset[0];
+
+    if (classInfo.status !== "Approved") {
+      throw new Error("CLASS_NOT_APPROVED");
+    }
+
+    if (sessions.length !== classInfo.number_of_sessions) {
+      throw new Error("INVALID_SESSION_COUNT");
+    }
+
+    const existingResult = await new sql.Request(transaction).input(
+      "classId",
+      sql.Int,
+      classId,
+    ).query(`
+        SELECT COUNT(*) AS totalSessions
+        FROM dbo.ClassSessions
+        WHERE class_id = @classId;
+      `);
+
+    if (existingResult.recordset[0].totalSessions > 0) {
+      throw new Error("SESSIONS_ALREADY_ASSIGNED");
+    }
+
+    for (const session of sessions) {
+      await new sql.Request(transaction)
+        .input("sessionNumber", sql.Int, session.sessionNumber)
+        .input("sessionDate", sql.Date, session.sessionDate)
+        .input("startTime", sql.VarChar(5), session.startTime)
+        .input("endTime", sql.VarChar(5), session.endTime)
+        .input("classId", sql.Int, classId).query(`
+          INSERT INTO dbo.ClassSessions (
+            session_number,
+            session_date,
+            start_time,
+            end_time,
+            class_id
+          )
+          VALUES (
+            @sessionNumber,
+            @sessionDate,
+            @startTime,
+            @endTime,
+            @classId
+          );
+        `);
+    }
+
+    await transaction.commit();
+
+    return { success: true };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+};
+
+module.exports.getClassDetails = async (classId, teacherId) => {
+  const pool = await connectDB();
+
+  return pool
+    .request()
+    .input("classId", sql.Int, classId)
+    .input("teacherId", sql.Int, teacherId).query(`
+      SELECT
+        cl.class_id,
+        cl.class_name,
+        cl.capacity,
+        cl.number_of_sessions,
+        cl.start_date,
+        cl.end_date,
+        cl.status,
+        cl.denial_reason,
+        sub.subject_name,
+        sc.category_name,
+        s.school_name
+
+      FROM dbo.Classes AS cl
+
+      INNER JOIN dbo.Subjects AS sub
+        ON sub.subject_id = cl.subject_id
+
+      INNER JOIN dbo.SubjectCategories AS sc
+        ON sc.category_id = sub.category_id
+
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+
+      WHERE
+        cl.class_id = @classId
+        AND cl.teacher_id = @teacherId;
+
+      SELECT
+        session_id,
+        session_number,
+        session_date,
+        start_time,
+        end_time
+      FROM dbo.ClassSessions
+      WHERE class_id = @classId
+      ORDER BY session_number ASC;
+    `);
+};

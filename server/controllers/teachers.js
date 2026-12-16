@@ -201,3 +201,230 @@ module.exports.requestClassReconsideration = catchAsync(async (req, res) => {
     message: "Your reconsideration request has been submitted successfully.",
   });
 });
+
+module.exports.getClassDetails = catchAsync(async (req, res) => {
+  const classId = Number(req.params.classId);
+
+  if (!Number.isSafeInteger(classId) || classId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid class ID.",
+    });
+  }
+
+  const result = await Teachers.getClassDetails(
+    classId,
+    req.session.user_id
+  );
+
+  if (result.recordsets[0].length === 0) {
+    return res.status(404).json({
+      success: false,
+      message: "Class not found.",
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    class: result.recordsets[0][0],
+    sessions: result.recordsets[1],
+  });
+});
+
+module.exports.assignClassSessions = catchAsync(async (req, res) => {
+  const classId = Number(req.params.classId);
+  const { sessions } = req.body || {};
+
+  if (!Number.isSafeInteger(classId) || classId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid class ID.",
+    });
+  }
+
+  if (!Array.isArray(sessions) || sessions.length === 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Please provide all class sessions.",
+    });
+  }
+  // Validate session numbers, dates and times.
+  const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+  const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+  const isValidDate = (value) => {
+    if (typeof value !== "string" || !dateRegex.test(value)) {
+      return false;
+    }
+
+    const date = new Date(`${value}T00:00:00Z`);
+
+    return (
+      !Number.isNaN(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value
+    );
+  };
+
+  const toMinutes = (time) => {
+    const [hours, minutes] = time.split(":").map(Number);
+    return hours * 60 + minutes;
+  };
+  // Sort a copy by session number.
+  const orderedSessions = [...sessions].sort(
+    (a, b) => Number(a.sessionNumber) - Number(b.sessionNumber)
+  );
+
+  let previousDate = null;
+
+  for (let i = 0; i < orderedSessions.length; i++) {
+    const session = orderedSessions[i];
+
+    if (
+      !Number.isSafeInteger(Number(session.sessionNumber)) ||
+      Number(session.sessionNumber) !== i + 1
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Session numbers must be consecutive, starting from 1.",
+      });
+    }
+
+    if (!isValidDate(session.sessionDate)) {
+      return res.status(400).json({
+        success: false,
+        message: `Please provide a valid date for Session ${i + 1}.`,
+      });
+    }
+
+    if (
+      !isValidDate(session.sessionDate)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid date for Session ${i + 1}.`,
+      });
+    }
+
+    if (
+      typeof session.startTime !== "string" ||
+      typeof session.endTime !== "string" ||
+      !timeRegex.test(session.startTime) ||
+      !timeRegex.test(session.endTime)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `Please provide valid start and end times for Session ${i + 1}.`,
+      });
+    }
+
+    if (previousDate && session.sessionDate <= previousDate) {
+      return res.status(400).json({
+        success: false,
+        message:
+          `Session ${i + 1} must take place after Session ${i}.`,
+      });
+    }
+
+    const duration =
+      toMinutes(session.endTime) - toMinutes(session.startTime);
+
+    if (duration < 60) {
+      return res.status(400).json({
+        success: false,
+        message:
+          `Session ${i + 1} must last at least one hour, and its end time must be later than its start time.`,
+      });
+    }
+
+    previousDate = session.sessionDate;
+  }
+
+  const result = await Teachers.getClassDetails(
+    classId,
+    req.session.user_id
+  );
+
+  if (result.recordsets[0].length === 0) {
+    return res.status(404).json({
+      success: false,
+      message: "Class not found.",
+    });
+  }
+
+  const classInfo = result.recordsets[0][0];
+
+  if (classInfo.status !== "Approved") {
+    return res.status(400).json({
+      success: false,
+      message: "Only approved classes can have sessions assigned.",
+    });
+  }
+
+  if (sessions.length !== classInfo.number_of_sessions) {
+    return res.status(400).json({
+      success: false,
+      message:
+        `This class requires exactly ${classInfo.number_of_sessions} sessions.`,
+    });
+  }
+
+  const classStart = new Date(classInfo.start_date).toISOString().slice(0, 10);
+  const classEnd = new Date(classInfo.end_date).toISOString().slice(0, 10);
+
+  if (
+    orderedSessions.some(
+      (session) =>
+        session.sessionDate < classStart ||
+        session.sessionDate > classEnd
+    )
+  ) {
+    return res.status(400).json({
+      success: false,
+      message:
+        "Every session date must be within the class start and end dates.",
+    });
+  }
+
+  try {
+    await Teachers.assignClassSessions(
+      classId,
+      req.session.user_id,
+      orderedSessions
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "All class sessions have been assigned successfully.",
+    });
+  } catch (error) {
+    if (error.message === "CLASS_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        message: "Class not found.",
+      });
+    }
+
+    if (error.message === "CLASS_NOT_APPROVED") {
+      return res.status(400).json({
+        success: false,
+        message: "Only approved classes can have sessions assigned.",
+      });
+    }
+
+    if (error.message === "INVALID_SESSION_COUNT") {
+      return res.status(400).json({
+        success: false,
+        message: "The number of sessions does not match the class requirement.",
+      });
+    }
+
+    if (error.message === "SESSIONS_ALREADY_ASSIGNED") {
+      return res.status(409).json({
+        success: false,
+        message: "Sessions have already been assigned to this class.",
+      });
+    }
+
+    throw error;
+  }
+});

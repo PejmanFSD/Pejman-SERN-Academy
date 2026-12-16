@@ -18,7 +18,19 @@ router.get(
 
 router.get("/classes", requireRole("Teacher"), teachersController.getMyClasses);
 
+router.get(
+  "/classes/:classId/details",
+  requireRole("Teacher"),
+  teachersController.getClassDetails,
+);
+
 router.post("/classes", requireRole("Teacher"), teachersController.createClass);
+
+router.post(
+  "/classes/:classId/sessions",
+  requireRole("Teacher"),
+  teachersController.assignClassSessions,
+);
 
 router.patch(
   "/classes/:classId/reconsider",
