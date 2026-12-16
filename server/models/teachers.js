@@ -216,17 +216,48 @@ module.exports.assignClassSessions = async (classId, teacherId, sessions) => {
   const pool = await connectDB();
   const transaction = new sql.Transaction(pool);
 
+  let transactionStarted = false;
+  let transactionCommitted = false;
+  // Validate dates as real YYYY-MM-DD calendar dates.
+  const isValidDate = (value) => {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return false;
+    }
+
+    const date = new Date(`${value}T00:00:00Z`);
+
+    return (
+      !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+    );
+  };
+
+  const toDateString = (value) => {
+    if (value instanceof Date) {
+      return value.toISOString().slice(0, 10);
+    }
+
+    return String(value).slice(0, 10);
+  };
+
+  const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+  const toMinutes = (time) => {
+    const [hours, minutes] = time.split(":").map(Number);
+    return hours * 60 + minutes;
+  };
+
   try {
     await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
-
-    const request = new sql.Request(transaction);
-
-    const classResult = await request
+    transactionStarted = true;
+    // Lock the class row while checking and inserting its sessions.
+    const classResult = await new sql.Request(transaction)
       .input("classId", sql.Int, classId)
       .input("teacherId", sql.Int, teacherId).query(`
         SELECT
           class_id,
           number_of_sessions,
+          start_date,
+          end_date,
           status
         FROM dbo.Classes WITH (UPDLOCK, HOLDLOCK)
         WHERE
@@ -244,24 +275,74 @@ module.exports.assignClassSessions = async (classId, teacherId, sessions) => {
       throw new Error("CLASS_NOT_APPROVED");
     }
 
-    if (sessions.length !== classInfo.number_of_sessions) {
+    if (
+      !Array.isArray(sessions) ||
+      sessions.length !== classInfo.number_of_sessions
+    ) {
       throw new Error("INVALID_SESSION_COUNT");
     }
 
+    const classStart = toDateString(classInfo.start_date);
+    const classEnd = toDateString(classInfo.end_date);
+
+    let previousDate = null;
+
+    // Validate the complete schedule again on the server.
+    for (let i = 0; i < sessions.length; i++) {
+      const session = sessions[i];
+
+      if (
+        session.sessionNumber !== i + 1 ||
+        !Number.isSafeInteger(session.sessionNumber)
+      ) {
+        throw new Error("INVALID_SESSION_NUMBER");
+      }
+
+      if (
+        !isValidDate(session.sessionDate) ||
+        session.sessionDate < classStart ||
+        session.sessionDate > classEnd
+      ) {
+        throw new Error("INVALID_SESSION_DATE");
+      }
+
+      if (previousDate !== null && session.sessionDate <= previousDate) {
+        throw new Error("INVALID_SESSION_ORDER");
+      }
+
+      if (
+        typeof session.startTime !== "string" ||
+        typeof session.endTime !== "string" ||
+        !timeRegex.test(session.startTime) ||
+        !timeRegex.test(session.endTime)
+      ) {
+        throw new Error("INVALID_SESSION_TIME");
+      }
+
+      const duration =
+        toMinutes(session.endTime) - toMinutes(session.startTime);
+
+      if (duration < 60) {
+        throw new Error("INVALID_SESSION_DURATION");
+      }
+
+      previousDate = session.sessionDate;
+    }
+    // Prevent assigning sessions more than once.
     const existingResult = await new sql.Request(transaction).input(
       "classId",
       sql.Int,
       classId,
     ).query(`
         SELECT COUNT(*) AS totalSessions
-        FROM dbo.ClassSessions
+        FROM dbo.ClassSessions WITH (UPDLOCK, HOLDLOCK)
         WHERE class_id = @classId;
       `);
 
     if (existingResult.recordset[0].totalSessions > 0) {
       throw new Error("SESSIONS_ALREADY_ASSIGNED");
     }
-
+    // Insert every session inside the same transaction.
     for (const session of sessions) {
       await new sql.Request(transaction)
         .input("sessionNumber", sql.Int, session.sessionNumber)
@@ -279,18 +360,39 @@ module.exports.assignClassSessions = async (classId, teacherId, sessions) => {
           VALUES (
             @sessionNumber,
             @sessionDate,
-            @startTime,
-            @endTime,
+            CONVERT(TIME(0), @startTime),
+            CONVERT(TIME(0), @endTime),
             @classId
           );
         `);
     }
 
     await transaction.commit();
+    transactionCommitted = true;
 
     return { success: true };
   } catch (error) {
-    await transaction.rollback();
+    if (transactionStarted && !transactionCommitted) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        if (
+          [
+            "INVALID_SESSION_NUMBER",
+            "INVALID_SESSION_DATE",
+            "INVALID_SESSION_ORDER",
+            "INVALID_SESSION_TIME",
+            "INVALID_SESSION_DURATION",
+          ].includes(error.message)
+        ) {
+          return res.status(400).json({
+            success: false,
+            message:
+              "One or more session details are invalid. Please review the schedule.",
+          });
+        }
+      }
+    }
     throw error;
   }
 };
@@ -314,30 +416,29 @@ module.exports.getClassDetails = async (classId, teacherId) => {
         sub.subject_name,
         sc.category_name,
         s.school_name
-
       FROM dbo.Classes AS cl
-
       INNER JOIN dbo.Subjects AS sub
         ON sub.subject_id = cl.subject_id
-
       INNER JOIN dbo.SubjectCategories AS sc
         ON sc.category_id = sub.category_id
-
       INNER JOIN dbo.Schools AS s
         ON s.id = cl.school_id
-
       WHERE
         cl.class_id = @classId
         AND cl.teacher_id = @teacherId;
 
       SELECT
-        session_id,
-        session_number,
-        session_date,
-        start_time,
-        end_time
-      FROM dbo.ClassSessions
-      WHERE class_id = @classId
-      ORDER BY session_number ASC;
+        cs.session_id,
+        cs.session_number,
+        cs.session_date,
+        cs.start_time,
+        cs.end_time
+      FROM dbo.ClassSessions AS cs
+      INNER JOIN dbo.Classes AS cl
+        ON cl.class_id = cs.class_id
+      WHERE
+        cs.class_id = @classId
+        AND cl.teacher_id = @teacherId
+      ORDER BY cs.session_number ASC;
     `);
 };

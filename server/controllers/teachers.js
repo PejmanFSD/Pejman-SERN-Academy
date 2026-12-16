@@ -297,15 +297,6 @@ module.exports.assignClassSessions = catchAsync(async (req, res) => {
     }
 
     if (
-      !isValidDate(session.sessionDate)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: `Invalid date for Session ${i + 1}.`,
-      });
-    }
-
-    if (
       typeof session.startTime !== "string" ||
       typeof session.endTime !== "string" ||
       !timeRegex.test(session.startTime) ||

@@ -19,6 +19,7 @@ import CreateClass from "./Components/classes/CreateClass";
 import PendingClasses from "./Components/classes/PendingClasses";
 import MyClasses from "./Components/classes/MyClasses";
 import ClassReconsiderations from "./Components/classes/ClassReconsiderations";
+import ClassDetails from "./Components/classes/ClassDetails";
 
 // import AboutAcademy from "./Components/AboutAcademy";
 import "./App.css";
@@ -242,6 +243,17 @@ export default function App() {
                 isAuthChecked={isAuthChecked}
               >
                 <MyClasses />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/teacher/classes/:classId/details"
+            element={
+              <ProtectedRoute
+                currentUser={currentUser}
+                isAuthChecked={isAuthChecked}
+              >
+                <ClassDetails />
               </ProtectedRoute>
             }
           />

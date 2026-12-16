@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 export default function MyClasses() {
   const [classes, setClasses] = useState([]);
@@ -10,6 +11,8 @@ export default function MyClasses() {
   const [reconsideringClassId, setReconsideringClassId] = useState(null);
   const [reconsiderationMessage, setReconsiderationMessage] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+
+  const navigate = useNavigate();
 
   useEffect(() => {
     const fetchMyClasses = async () => {
@@ -216,7 +219,9 @@ export default function MyClasses() {
                         <button
                           type="button"
                           onClick={() => {
-                            // Class details will be implemented later.
+                            navigate(
+                              `/teacher/classes/${classItem.class_id}/details`,
+                            );
                           }}
                         >
                           Detail
