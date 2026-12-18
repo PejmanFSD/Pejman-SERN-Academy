@@ -14,6 +14,17 @@ export default function ClassDetails() {
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [editingSessionId, setEditingSessionId] = useState(null);
+
+  const [editForm, setEditForm] = useState({
+    sessionDate: "",
+    startTime: "",
+    endTime: "",
+  });
+
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingSession, setDeletingSession] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   // 1. FETCH CLASS DETAILS AND EXISTING SESSIONS
   useEffect(() => {
     const fetchClassDetails = async () => {
@@ -41,7 +52,33 @@ export default function ClassDetails() {
         }
 
         setClassInfo(data.class);
-        setSessions(data.sessions || []);
+
+        const savedSessions = data.sessions || [];
+
+        if (savedSessions.length > 0) {
+          // Sessions have already been saved in the database.
+          setSessions(savedSessions);
+          setAssigning(false);
+        } else if (data.class.status === "Approved") {
+          // First visit: generate empty rows so the teacher can enter
+          // the date, start time, and end time for every session.
+          const emptySessions = Array.from(
+            { length: data.class.number_of_sessions },
+            (_, index) => ({
+              sessionNumber: index + 1,
+              sessionDate: "",
+              startTime: "",
+              endTime: "",
+            }),
+          );
+
+          setSessions(emptySessions);
+          setAssigning(true);
+        } else {
+          // The Principal has not approved the class yet.
+          setSessions([]);
+          setAssigning(false);
+        }
       } catch (err) {
         setError(err.message || "Something went wrong.");
       } finally {
@@ -297,6 +334,229 @@ export default function ClassDetails() {
       setSubmitting(false);
     }
   };
+  // START EDITING A SESSION
+  const handleStartEdit = (session) => {
+    setEditingSessionId(session.session_id);
+
+    setEditForm({
+      sessionDate: formatDateForInput(session.session_date),
+      startTime: formatTime(session.start_time),
+      endTime: formatTime(session.end_time),
+    });
+
+    setError("");
+    setSuccess("");
+  };
+  // UPDATE THE EDIT FORM
+  const handleEditChange = (field, value) => {
+    setEditForm((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
+  };
+  // SAVE THE EDITED SESSION
+  const handleSaveEdit = async (session) => {
+    const { sessionDate, startTime, endTime } = editForm;
+
+    const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+    const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+    if (
+      !dateRegex.test(sessionDate) ||
+      !timeRegex.test(startTime) ||
+      !timeRegex.test(endTime)
+    ) {
+      setError("Please enter a valid date and time.");
+      return;
+    }
+
+    const selectedDate = new Date(`${sessionDate}T00:00:00Z`);
+
+    if (
+      Number.isNaN(selectedDate.getTime()) ||
+      selectedDate.toISOString().slice(0, 10) !== sessionDate
+    ) {
+      setError("Please select a valid calendar date.");
+      return;
+    }
+
+    const classStart = formatDateForInput(classInfo.start_date);
+    const classEnd = formatDateForInput(classInfo.end_date);
+
+    if (sessionDate < classStart || sessionDate > classEnd) {
+      setError("The session date must be within the class date range.");
+      return;
+    }
+
+    const duration = getDuration(startTime, endTime);
+
+    if (!duration || duration.totalMinutes < 60) {
+      setError("A session must last at least one hour.");
+      return;
+    }
+    // Check that the edited date stays between its neighboring sessions.
+    const orderedSessions = [...sessions].sort(
+      (a, b) => a.session_number - b.session_number,
+    );
+
+    const currentIndex = orderedSessions.findIndex(
+      (item) => item.session_id === session.session_id,
+    );
+
+    const previousSession =
+      currentIndex > 0 ? orderedSessions[currentIndex - 1] : null;
+
+    const nextSession =
+      currentIndex < orderedSessions.length - 1
+        ? orderedSessions[currentIndex + 1]
+        : null;
+
+    if (
+      previousSession &&
+      sessionDate <= formatDateForInput(previousSession.session_date)
+    ) {
+      setError("The date must be later than the previous session.");
+      return;
+    }
+
+    if (
+      nextSession &&
+      sessionDate >= formatDateForInput(nextSession.session_date)
+    ) {
+      setError("The date must be earlier than the next session.");
+      return;
+    }
+
+    try {
+      setSavingEdit(true);
+      setError("");
+      setSuccess("");
+
+      const response = await fetch(
+        `/teachers/classes/${classId}/sessions/${session.session_id}`,
+        {
+          method: "PATCH",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            sessionDate,
+            startTime,
+            endTime,
+          }),
+        },
+      );
+
+      const contentType = response.headers.get("content-type") || "";
+
+      if (!contentType.includes("application/json")) {
+        throw new Error("The server returned HTML instead of JSON.");
+      }
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Could not update the session.");
+      }
+
+      setClassInfo(data.class);
+      setSessions(data.sessions || []);
+      setEditingSessionId(null);
+
+      setSuccess("The session has been updated successfully.");
+    } catch (err) {
+      setError(err.message || "Something went wrong.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+  // CANCEL EDITING
+  const handleCancelEdit = () => {
+    setEditingSessionId(null);
+
+    setEditForm({
+      sessionDate: "",
+      startTime: "",
+      endTime: "",
+    });
+
+    setError("");
+  };
+  // OPEN THE DELETE CONFIRMATION DIALOG
+  const handleDeleteClick = (session) => {
+    setDeletingSession({
+      sessionNumber: assigning ? session.sessionNumber : session.session_number,
+    });
+
+    setError("");
+    setSuccess("");
+  };
+  // CONFIRM AND DELETE THE SESSION
+  const handleConfirmDelete = async () => {
+    if (!deletingSession) return;
+
+    try {
+      setDeleting(true);
+      setError("");
+      setSuccess("");
+
+      const response = await fetch(
+        `/teachers/classes/${classId}/sessions/${deletingSession.sessionNumber}`,
+        {
+          method: "DELETE",
+          credentials: "include",
+        },
+      );
+
+      const contentType = response.headers.get("content-type") || "";
+
+      if (!contentType.includes("application/json")) {
+        throw new Error("The server returned HTML instead of JSON.");
+      }
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Could not delete the session.");
+      }
+
+      setClassInfo(data.class);
+
+      if (assigning) {
+        // Before scheduling: recreate the remaining empty planned rows.
+        const plannedSessions = Array.from(
+          { length: data.class.number_of_sessions },
+          (_, index) => ({
+            sessionNumber: index + 1,
+            sessionDate: "",
+            startTime: "",
+            endTime: "",
+          }),
+        );
+
+        setSessions(plannedSessions);
+      } else {
+        // After scheduling: use the remaining saved database rows.
+        setSessions(data.sessions || []);
+      }
+
+      setEditingSessionId(null);
+      setDeletingSession(null);
+
+      setSuccess("The session has been deleted successfully.");
+    } catch (err) {
+      setError(err.message || "Something went wrong.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+  // CANCEL DELETION
+  const handleCancelDelete = () => {
+    if (deleting) return;
+
+    setDeletingSession(null);
+  };
   // 8. LOADING AND ERROR STATES
   if (loading) {
     return <p>Loading class details...</p>;
@@ -368,7 +628,9 @@ export default function ClassDetails() {
 
       {/* EXISTING SESSIONS */}
 
-      {sessions.length > 0 && !assigning ? (
+      {sessions.length > 0 &&
+      sessions.length === classInfo.number_of_sessions &&
+      !assigning ? (
         <div className="assigned-sessions">
           <h3>Assigned Sessions</h3>
 
@@ -381,6 +643,7 @@ export default function ClassDetails() {
                   <th>Start Time</th>
                   <th>End Time</th>
                   <th>Duration</th>
+                  <th>Action</th>
                 </tr>
               </thead>
 
@@ -388,16 +651,110 @@ export default function ClassDetails() {
                 {sessions.map((session) => {
                   const start = formatTime(session.start_time);
                   const end = formatTime(session.end_time);
-
                   const duration = getDuration(start, end);
+
+                  const isEditing = editingSessionId === session.session_id;
 
                   return (
                     <tr key={session.session_id}>
+                      {/* SESSION NUMBER */}
                       <td>{session.session_number}</td>
-                      <td>{formatDate(session.session_date)}</td>
-                      <td>{start}</td>
-                      <td>{end}</td>
-                      <td>{duration?.label || "—"}</td>
+
+                      {/* DATE */}
+                      <td>
+                        {isEditing ? (
+                          <input
+                            type="date"
+                            value={editForm.sessionDate}
+                            min={formatDateForInput(classInfo.start_date)}
+                            max={formatDateForInput(classInfo.end_date)}
+                            onChange={(e) =>
+                              handleEditChange("sessionDate", e.target.value)
+                            }
+                          />
+                        ) : (
+                          formatDate(session.session_date)
+                        )}
+                      </td>
+
+                      {/* START TIME */}
+                      <td>
+                        {isEditing ? (
+                          <input
+                            type="time"
+                            value={editForm.startTime}
+                            onChange={(e) =>
+                              handleEditChange("startTime", e.target.value)
+                            }
+                          />
+                        ) : (
+                          start
+                        )}
+                      </td>
+
+                      {/* END TIME */}
+                      <td>
+                        {isEditing ? (
+                          <input
+                            type="time"
+                            value={editForm.endTime}
+                            onChange={(e) =>
+                              handleEditChange("endTime", e.target.value)
+                            }
+                          />
+                        ) : (
+                          end
+                        )}
+                      </td>
+
+                      {/* DURATION */}
+                      <td>
+                        {isEditing
+                          ? getDuration(editForm.startTime, editForm.endTime)
+                              ?.label || "—"
+                          : duration?.label || "—"}
+                      </td>
+
+                      {/* ACTION */}
+                      <td>
+                        {isEditing ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEdit(session)}
+                              disabled={savingEdit}
+                            >
+                              {savingEdit ? "Saving..." : "Save"}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={handleCancelEdit}
+                              disabled={savingEdit}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEdit(session)}
+                              disabled={editingSessionId !== null || deleting}
+                            >
+                              Edit
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteClick(session)}
+                              disabled={editingSessionId !== null || deleting}
+                            >
+                              Delete
+                            </button>
+                          </>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -445,7 +802,7 @@ export default function ClassDetails() {
                   <th>Start Time</th>
                   <th>End Time</th>
                   <th>Duration</th>
-                  <th>Actions</th>
+                  <th>Action</th>
                 </tr>
               </thead>
 
@@ -460,6 +817,7 @@ export default function ClassDetails() {
                     <tr key={session.sessionNumber}>
                       <td>{session.sessionNumber}</td>
 
+                      {/* DATE */}
                       <td>
                         <input
                           type="date"
@@ -476,6 +834,7 @@ export default function ClassDetails() {
                         />
                       </td>
 
+                      {/* START TIME */}
                       <td>
                         <input
                           type="time"
@@ -490,6 +849,7 @@ export default function ClassDetails() {
                         />
                       </td>
 
+                      {/* END TIME */}
                       <td>
                         <input
                           type="time"
@@ -504,8 +864,10 @@ export default function ClassDetails() {
                         />
                       </td>
 
+                      {/* DURATION */}
                       <td>
                         {duration ? duration.label : "—"}
+
                         {duration && duration.totalMinutes < 60 && (
                           <span className="error-message">
                             {" "}
@@ -514,19 +876,12 @@ export default function ClassDetails() {
                         )}
                       </td>
 
+                      {/* DELETE */}
                       <td>
                         <button
                           type="button"
-                          disabled
-                          title="Editing will be implemented later."
-                        >
-                          Edit
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled
-                          title="Deleting will be implemented later."
+                          onClick={() => handleDeleteClick(session)}
+                          disabled={submitting || deleting}
                         >
                           Delete
                         </button>
@@ -560,13 +915,62 @@ export default function ClassDetails() {
             type="button"
             disabled={submitting}
             onClick={() => {
-              setAssigning(false);
-              setSessions([]);
+              setSessions((previousSessions) =>
+                previousSessions.map((session, index) => ({
+                  sessionNumber: index + 1,
+                  sessionDate: "",
+                  startTime: "",
+                  endTime: "",
+                })),
+              );
+
               setError("");
+              setSuccess("");
             }}
           >
             Cancel
           </button>
+        </div>
+      )}
+
+      {deletingSession && (
+        <div className="confirmation-modal-overlay">
+          <div
+            className="confirmation-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-session-title"
+          >
+            <h3 id="delete-session-title">Confirm Session Deletion</h3>
+
+            <p>
+              Are you sure you want to delete Session{" "}
+              {deletingSession.sessionNumber}?
+            </p>
+
+            <p>
+              This action cannot be undone, and the total number of sessions in
+              this class will decrease by one.
+            </p>
+
+            <div className="confirmation-modal-actions">
+              <button
+                type="button"
+                onClick={handleCancelDelete}
+                disabled={deleting}
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deleting}
+              >
+                {deleting ? "Deleting..." : "Yes, Delete"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

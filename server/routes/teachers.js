@@ -37,5 +37,17 @@ router.patch(
   requireRole("Teacher"),
   teachersController.requestClassReconsideration,
 );
+// Edit one assigned session
+router.patch(
+  "/classes/:classId/sessions/:sessionId",
+  requireRole("Teacher"),
+  teachersController.updateClassSession,
+);
+// Delete one planned or assigned session
+router.delete(
+  "/classes/:classId/sessions/:sessionNumber",
+  requireRole("Teacher"),
+  teachersController.deleteClassSession,
+);
 
 module.exports = router;

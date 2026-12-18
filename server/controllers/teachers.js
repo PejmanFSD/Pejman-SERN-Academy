@@ -212,10 +212,7 @@ module.exports.getClassDetails = catchAsync(async (req, res) => {
     });
   }
 
-  const result = await Teachers.getClassDetails(
-    classId,
-    req.session.user_id
-  );
+  const result = await Teachers.getClassDetails(classId, req.session.user_id);
 
   if (result.recordsets[0].length === 0) {
     return res.status(404).json({
@@ -260,8 +257,7 @@ module.exports.assignClassSessions = catchAsync(async (req, res) => {
     const date = new Date(`${value}T00:00:00Z`);
 
     return (
-      !Number.isNaN(date.getTime()) &&
-      date.toISOString().slice(0, 10) === value
+      !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
     );
   };
 
@@ -271,7 +267,7 @@ module.exports.assignClassSessions = catchAsync(async (req, res) => {
   };
   // Sort a copy by session number.
   const orderedSessions = [...sessions].sort(
-    (a, b) => Number(a.sessionNumber) - Number(b.sessionNumber)
+    (a, b) => Number(a.sessionNumber) - Number(b.sessionNumber),
   );
 
   let previousDate = null;
@@ -311,29 +307,23 @@ module.exports.assignClassSessions = catchAsync(async (req, res) => {
     if (previousDate && session.sessionDate <= previousDate) {
       return res.status(400).json({
         success: false,
-        message:
-          `Session ${i + 1} must take place after Session ${i}.`,
+        message: `Session ${i + 1} must take place after Session ${i}.`,
       });
     }
 
-    const duration =
-      toMinutes(session.endTime) - toMinutes(session.startTime);
+    const duration = toMinutes(session.endTime) - toMinutes(session.startTime);
 
     if (duration < 60) {
       return res.status(400).json({
         success: false,
-        message:
-          `Session ${i + 1} must last at least one hour, and its end time must be later than its start time.`,
+        message: `Session ${i + 1} must last at least one hour, and its end time must be later than its start time.`,
       });
     }
 
     previousDate = session.sessionDate;
   }
 
-  const result = await Teachers.getClassDetails(
-    classId,
-    req.session.user_id
-  );
+  const result = await Teachers.getClassDetails(classId, req.session.user_id);
 
   if (result.recordsets[0].length === 0) {
     return res.status(404).json({
@@ -354,8 +344,7 @@ module.exports.assignClassSessions = catchAsync(async (req, res) => {
   if (sessions.length !== classInfo.number_of_sessions) {
     return res.status(400).json({
       success: false,
-      message:
-        `This class requires exactly ${classInfo.number_of_sessions} sessions.`,
+      message: `This class requires exactly ${classInfo.number_of_sessions} sessions.`,
     });
   }
 
@@ -365,8 +354,7 @@ module.exports.assignClassSessions = catchAsync(async (req, res) => {
   if (
     orderedSessions.some(
       (session) =>
-        session.sessionDate < classStart ||
-        session.sessionDate > classEnd
+        session.sessionDate < classStart || session.sessionDate > classEnd,
     )
   ) {
     return res.status(400).json({
@@ -380,7 +368,7 @@ module.exports.assignClassSessions = catchAsync(async (req, res) => {
     await Teachers.assignClassSessions(
       classId,
       req.session.user_id,
-      orderedSessions
+      orderedSessions,
     );
 
     return res.status(201).json({
@@ -413,6 +401,198 @@ module.exports.assignClassSessions = catchAsync(async (req, res) => {
       return res.status(409).json({
         success: false,
         message: "Sessions have already been assigned to this class.",
+      });
+    }
+
+    throw error;
+  }
+});
+// EDIT ONE ASSIGNED SESSION
+module.exports.updateClassSession = catchAsync(async (req, res) => {
+  const classId = Number(req.params.classId);
+  const sessionId = Number(req.params.sessionId);
+  const { sessionDate, startTime, endTime } = req.body || {};
+
+  if (
+    !Number.isSafeInteger(classId) ||
+    classId <= 0 ||
+    !Number.isSafeInteger(sessionId) ||
+    sessionId <= 0
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid class or session ID.",
+    });
+  }
+
+  const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+  const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+  const isValidDate = (value) => {
+    if (typeof value !== "string" || !dateRegex.test(value)) {
+      return false;
+    }
+
+    const date = new Date(`${value}T00:00:00Z`);
+
+    return (
+      !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+    );
+  };
+
+  if (
+    !isValidDate(sessionDate) ||
+    typeof startTime !== "string" ||
+    typeof endTime !== "string" ||
+    !timeRegex.test(startTime) ||
+    !timeRegex.test(endTime)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Please provide a valid date, start time, and end time.",
+    });
+  }
+
+  const toMinutes = (time) => {
+    const [hours, minutes] = time.split(":").map(Number);
+    return hours * 60 + minutes;
+  };
+
+  if (toMinutes(endTime) - toMinutes(startTime) < 60) {
+    return res.status(400).json({
+      success: false,
+      message: "A session must last at least one hour.",
+    });
+  }
+
+  try {
+    await Teachers.updateClassSession(classId, sessionId, req.session.user_id, {
+      sessionDate,
+      startTime,
+      endTime,
+    });
+
+    const result = await Teachers.getClassDetails(classId, req.session.user_id);
+
+    return res.status(200).json({
+      success: true,
+      message: "The session has been updated successfully.",
+      class: result.recordsets[0][0],
+      sessions: result.recordsets[1],
+    });
+  } catch (error) {
+    if (error.message === "CLASS_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        message: "Class not found.",
+      });
+    }
+
+    if (error.message === "SESSION_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        message: "Session not found.",
+      });
+    }
+
+    if (error.message === "CLASS_NOT_APPROVED") {
+      return res.status(400).json({
+        success: false,
+        message: "Only approved classes can be edited.",
+      });
+    }
+
+    if (error.message === "SESSIONS_NOT_ASSIGNED") {
+      return res.status(409).json({
+        success: false,
+        message: "The sessions have not been assigned yet.",
+      });
+    }
+
+    if (error.message === "INVALID_SESSION_DATE") {
+      return res.status(400).json({
+        success: false,
+        message: "The session date must be within the class date range.",
+      });
+    }
+
+    if (error.message === "INVALID_SESSION_ORDER") {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The session date must be later than the previous session and earlier than the next session.",
+      });
+    }
+
+    throw error;
+  }
+});
+// DELETE ONE PLANNED OR ASSIGNED SESSION
+module.exports.deleteClassSession = catchAsync(async (req, res) => {
+  const classId = Number(req.params.classId);
+  const sessionNumber = Number(req.params.sessionNumber);
+
+  if (
+    !Number.isSafeInteger(classId) ||
+    classId <= 0 ||
+    !Number.isSafeInteger(sessionNumber) ||
+    sessionNumber <= 0
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid class ID or session number.",
+    });
+  }
+
+  try {
+    await Teachers.deleteClassSession(
+      classId,
+      sessionNumber,
+      req.session.user_id,
+    );
+
+    const result = await Teachers.getClassDetails(classId, req.session.user_id);
+
+    return res.status(200).json({
+      success: true,
+      message: "The session has been deleted successfully.",
+      class: result.recordsets[0][0],
+      sessions: result.recordsets[1],
+    });
+  } catch (error) {
+    if (error.message === "CLASS_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        message: "Class not found.",
+      });
+    }
+
+    if (error.message === "SESSION_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        message: "Session not found.",
+      });
+    }
+
+    if (error.message === "LAST_SESSION") {
+      return res.status(409).json({
+        success: false,
+        message: "A class must have at least one session.",
+      });
+    }
+
+    if (error.message === "INVALID_SESSION_STATE") {
+      return res.status(409).json({
+        success: false,
+        message:
+          "The session data is inconsistent. Please reload the class details.",
+      });
+    }
+
+    if (error.message === "CLASS_NOT_APPROVED") {
+      return res.status(400).json({
+        success: false,
+        message: "Only approved classes can have sessions deleted.",
       });
     }
 
