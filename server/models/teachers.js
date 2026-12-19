@@ -212,13 +212,19 @@ module.exports.requestClassReconsideration = async (
     `);
 };
 
-module.exports.assignClassSessions = async (classId, teacherId, sessions) => {
+module.exports.assignClassSessions = async (
+  classId,
+  teacherId,
+  sessions,
+  finalQuiz,
+) => {
   const pool = await connectDB();
   const transaction = new sql.Transaction(pool);
 
   let transactionStarted = false;
   let transactionCommitted = false;
-  // Validate dates as real YYYY-MM-DD calendar dates.
+
+  // Validate YYYY-MM-DD calendar dates.
   const isValidDate = (value) => {
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
       return false;
@@ -249,7 +255,8 @@ module.exports.assignClassSessions = async (classId, teacherId, sessions) => {
   try {
     await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
     transactionStarted = true;
-    // Lock the class row while checking and inserting its sessions.
+
+    // Lock the class row and verify ownership.
     const classResult = await new sql.Request(transaction)
       .input("classId", sql.Int, classId)
       .input("teacherId", sql.Int, teacherId).query(`
@@ -260,8 +267,7 @@ module.exports.assignClassSessions = async (classId, teacherId, sessions) => {
           end_date,
           status
         FROM dbo.Classes WITH (UPDLOCK, HOLDLOCK)
-        WHERE
-          class_id = @classId
+        WHERE class_id = @classId
           AND teacher_id = @teacherId;
       `);
 
@@ -287,7 +293,7 @@ module.exports.assignClassSessions = async (classId, teacherId, sessions) => {
 
     let previousDate = null;
 
-    // Validate the complete schedule again on the server.
+    // Validate regular sessions.
     for (let i = 0; i < sessions.length; i++) {
       const session = sessions[i];
 
@@ -328,6 +334,40 @@ module.exports.assignClassSessions = async (classId, teacherId, sessions) => {
 
       previousDate = session.sessionDate;
     }
+
+    // Validate final quiz fields.
+    if (
+      !finalQuiz ||
+      !isValidDate(finalQuiz.finalQuizDate) ||
+      typeof finalQuiz.finalQuizStartTime !== "string" ||
+      typeof finalQuiz.finalQuizEndTime !== "string" ||
+      !timeRegex.test(finalQuiz.finalQuizStartTime) ||
+      !timeRegex.test(finalQuiz.finalQuizEndTime)
+    ) {
+      throw new Error("INVALID_FINAL_QUIZ_DETAILS");
+    }
+
+    // Calculate the difference in calendar days.
+    const lastSessionDate = new Date(
+      `${sessions[sessions.length - 1].sessionDate}T00:00:00Z`,
+    );
+
+    const quizDate = new Date(`${finalQuiz.finalQuizDate}T00:00:00Z`);
+
+    const daysAfterLastSession =
+      (quizDate.getTime() - lastSessionDate.getTime()) / (1000 * 60 * 60 * 24);
+
+    if (daysAfterLastSession < 1 || daysAfterLastSession > 7) {
+      throw new Error("INVALID_FINAL_QUIZ_DATE");
+    }
+
+    if (
+      toMinutes(finalQuiz.finalQuizEndTime) <=
+      toMinutes(finalQuiz.finalQuizStartTime)
+    ) {
+      throw new Error("INVALID_FINAL_QUIZ_TIME");
+    }
+
     // Prevent assigning sessions more than once.
     const existingResult = await new sql.Request(transaction).input(
       "classId",
@@ -342,29 +382,55 @@ module.exports.assignClassSessions = async (classId, teacherId, sessions) => {
     if (existingResult.recordset[0].totalSessions > 0) {
       throw new Error("SESSIONS_ALREADY_ASSIGNED");
     }
-    // Insert every session inside the same transaction.
+
+    // Insert all sessions.
     for (const session of sessions) {
-      await new sql.Request(transaction)
+      const isLastSession = session.sessionNumber === sessions.length;
+
+      const request = new sql.Request(transaction)
         .input("sessionNumber", sql.Int, session.sessionNumber)
         .input("sessionDate", sql.Date, session.sessionDate)
         .input("startTime", sql.VarChar(5), session.startTime)
         .input("endTime", sql.VarChar(5), session.endTime)
-        .input("classId", sql.Int, classId).query(`
-          INSERT INTO dbo.ClassSessions (
-            session_number,
-            session_date,
-            start_time,
-            end_time,
-            class_id
-          )
-          VALUES (
-            @sessionNumber,
-            @sessionDate,
-            CONVERT(TIME(0), @startTime),
-            CONVERT(TIME(0), @endTime),
-            @classId
-          );
-        `);
+        .input("classId", sql.Int, classId)
+        .input(
+          "finalQuizDate",
+          sql.Date,
+          isLastSession ? finalQuiz.finalQuizDate : null,
+        )
+        .input(
+          "finalQuizStartTime",
+          sql.VarChar(5),
+          isLastSession ? finalQuiz.finalQuizStartTime : null,
+        )
+        .input(
+          "finalQuizEndTime",
+          sql.VarChar(5),
+          isLastSession ? finalQuiz.finalQuizEndTime : null,
+        );
+
+      await request.query(`
+        INSERT INTO dbo.ClassSessions (
+          session_number,
+          session_date,
+          start_time,
+          end_time,
+          class_id,
+          final_quiz_date,
+          final_quiz_start_time,
+          final_quiz_end_time
+        )
+        VALUES (
+          @sessionNumber,
+          @sessionDate,
+          CONVERT(TIME(0), @startTime),
+          CONVERT(TIME(0), @endTime),
+          @classId,
+          @finalQuizDate,
+          CONVERT(TIME(0), @finalQuizStartTime),
+          CONVERT(TIME(0), @finalQuizEndTime)
+        );
+      `);
     }
 
     await transaction.commit();
@@ -376,23 +442,10 @@ module.exports.assignClassSessions = async (classId, teacherId, sessions) => {
       try {
         await transaction.rollback();
       } catch (rollbackError) {
-        if (
-          [
-            "INVALID_SESSION_NUMBER",
-            "INVALID_SESSION_DATE",
-            "INVALID_SESSION_ORDER",
-            "INVALID_SESSION_TIME",
-            "INVALID_SESSION_DURATION",
-          ].includes(error.message)
-        ) {
-          return res.status(400).json({
-            success: false,
-            message:
-              "One or more session details are invalid. Please review the schedule.",
-          });
-        }
+        // Preserve the original error.
       }
     }
+
     throw error;
   }
 };
@@ -428,11 +481,14 @@ module.exports.getClassDetails = async (classId, teacherId) => {
         AND cl.teacher_id = @teacherId;
 
       SELECT
-        cs.session_id,
-        cs.session_number,
-        cs.session_date,
-        cs.start_time,
-        cs.end_time
+          cs.session_id,
+          cs.session_number,
+          cs.session_date,
+          cs.start_time,
+          cs.end_time,
+          cs.final_quiz_date,
+          cs.final_quiz_start_time,
+          cs.final_quiz_end_time
       FROM dbo.ClassSessions AS cs
       INNER JOIN dbo.Classes AS cl
         ON cl.class_id = cs.class_id

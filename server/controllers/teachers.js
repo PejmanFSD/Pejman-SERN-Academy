@@ -230,7 +230,7 @@ module.exports.getClassDetails = catchAsync(async (req, res) => {
 
 module.exports.assignClassSessions = catchAsync(async (req, res) => {
   const classId = Number(req.params.classId);
-  const { sessions } = req.body || {};
+  const { sessions, finalQuiz } = req.body || {};
 
   if (!Number.isSafeInteger(classId) || classId <= 0) {
     return res.status(400).json({
@@ -260,15 +260,53 @@ module.exports.assignClassSessions = catchAsync(async (req, res) => {
       !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
     );
   };
-
+  if (
+    !finalQuiz ||
+    !isValidDate(finalQuiz.finalQuizDate) ||
+    typeof finalQuiz.finalQuizStartTime !== "string" ||
+    typeof finalQuiz.finalQuizEndTime !== "string" ||
+    !timeRegex.test(finalQuiz.finalQuizStartTime) ||
+    !timeRegex.test(finalQuiz.finalQuizEndTime)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Please provide valid final quiz details.",
+    });
+  }
   const toMinutes = (time) => {
     const [hours, minutes] = time.split(":").map(Number);
     return hours * 60 + minutes;
   };
+  if (
+    toMinutes(finalQuiz.finalQuizEndTime) <=
+    toMinutes(finalQuiz.finalQuizStartTime)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "The final quiz end time must be later than its start time.",
+    });
+  }
+
   // Sort a copy by session number.
   const orderedSessions = [...sessions].sort(
     (a, b) => Number(a.sessionNumber) - Number(b.sessionNumber),
   );
+
+  const lastSessionDate =
+    orderedSessions[orderedSessions.length - 1].sessionDate;
+
+  const daysAfterLastSession =
+    (new Date(`${finalQuiz.finalQuizDate}T00:00:00Z`) -
+      new Date(`${lastSessionDate}T00:00:00Z`)) /
+    (1000 * 60 * 60 * 24);
+
+  if (daysAfterLastSession < 1 || daysAfterLastSession > 7) {
+    return res.status(400).json({
+      success: false,
+      message:
+        "The final quiz must take place between 1 and 7 days after the last session.",
+    });
+  }
 
   let previousDate = null;
 
@@ -369,11 +407,13 @@ module.exports.assignClassSessions = catchAsync(async (req, res) => {
       classId,
       req.session.user_id,
       orderedSessions,
+      finalQuiz,
     );
 
     return res.status(201).json({
       success: true,
-      message: "All class sessions have been assigned successfully.",
+      message:
+        "All class sessions and the final quiz have been assigned successfully.",
     });
   } catch (error) {
     if (error.message === "CLASS_NOT_FOUND") {
@@ -404,6 +444,41 @@ module.exports.assignClassSessions = catchAsync(async (req, res) => {
       });
     }
 
+    if (error.message === "INVALID_FINAL_QUIZ_DETAILS") {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide valid final quiz details.",
+      });
+    }
+
+    if (error.message === "INVALID_FINAL_QUIZ_DATE") {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The final quiz must take place between 1 and 7 days after the last session.",
+      });
+    }
+
+    if (error.message === "INVALID_FINAL_QUIZ_TIME") {
+      return res.status(400).json({
+        success: false,
+        message: "The final quiz end time must be later than its start time.",
+      });
+    }
+
+    if (
+      error.message === "INVALID_SESSION_NUMBER" ||
+      error.message === "INVALID_SESSION_DATE" ||
+      error.message === "INVALID_SESSION_ORDER" ||
+      error.message === "INVALID_SESSION_TIME" ||
+      error.message === "INVALID_SESSION_DURATION"
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "One or more session details are invalid. Please review the schedule.",
+      });
+    }
     throw error;
   }
 });

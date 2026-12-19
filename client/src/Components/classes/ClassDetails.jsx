@@ -7,7 +7,11 @@ export default function ClassDetails() {
 
   const [classInfo, setClassInfo] = useState(null);
   const [sessions, setSessions] = useState([]);
-
+  const [finalQuiz, setFinalQuiz] = useState({
+    finalQuizDate: "",
+    finalQuizStartTime: "",
+    finalQuizEndTime: "",
+  });
   const [assigning, setAssigning] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -25,7 +29,7 @@ export default function ClassDetails() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingSession, setDeletingSession] = useState(null);
   const [deleting, setDeleting] = useState(false);
-  // 1. FETCH CLASS DETAILS AND EXISTING SESSIONS
+  // FETCH CLASS DETAILS AND EXISTING SESSIONS
   useEffect(() => {
     const fetchClassDetails = async () => {
       try {
@@ -56,8 +60,15 @@ export default function ClassDetails() {
         const savedSessions = data.sessions || [];
 
         if (savedSessions.length > 0) {
-          // Sessions have already been saved in the database.
           setSessions(savedSessions);
+          // The final quiz information is stored in the last session row.
+          const lastSession = savedSessions[savedSessions.length - 1];
+
+          setFinalQuiz({
+            finalQuizDate: formatDateForInput(lastSession.final_quiz_date),
+            finalQuizStartTime: formatTime(lastSession.final_quiz_start_time),
+            finalQuizEndTime: formatTime(lastSession.final_quiz_end_time),
+          });
           setAssigning(false);
         } else if (data.class.status === "Approved") {
           // First visit: generate empty rows so the teacher can enter
@@ -88,7 +99,7 @@ export default function ClassDetails() {
 
     fetchClassDetails();
   }, [classId]);
-  // 2. FORMAT DATE FOR DISPLAY
+  // FORMAT DATE FOR DISPLAY
   const formatDate = (date) => {
     if (!date) return "—";
 
@@ -97,7 +108,7 @@ export default function ClassDetails() {
 
     return `${month}/${day}/${year}`;
   };
-  // 3. GENERATE SESSION ROWS
+  // GENERATE SESSION ROWS
   const handleStartAssignment = () => {
     if (!classInfo || classInfo.status !== "Approved") {
       setError("Only approved classes can have sessions assigned.");
@@ -119,7 +130,7 @@ export default function ClassDetails() {
     setError("");
     setSuccess("");
   };
-  // 4. UPDATE A SESSION FIELD
+  // UPDATE A SESSION FIELD
   const handleSessionChange = (index, field, value) => {
     setSessions((previousSessions) =>
       previousSessions.map((session, i) =>
@@ -144,16 +155,11 @@ export default function ClassDetails() {
 
     // SQL TIME returned as a string.
     const value = String(time);
-
-    // Handles values such as:
-    // 09:30:00
-    // 09:30:00.0000000
-    // 1970-01-01T09:30:00.000Z
     const match = value.match(/(?:T|^)(\d{2}):(\d{2})/);
 
     return match ? `${match[1]}:${match[2]}` : "";
   };
-  // 5. CALCULATE SESSION DURATION
+  // CALCULATE SESSION DURATION
   const getDuration = (startTime, endTime) => {
     if (!startTime || !endTime) return null;
 
@@ -180,7 +186,7 @@ export default function ClassDetails() {
         .join(" "),
     };
   };
-  // 6. VALIDATE ALL SESSIONS
+  // VALIDATE ALL SESSIONS
   const validation = useMemo(() => {
     if (!classInfo || !assigning) {
       return {
@@ -254,12 +260,63 @@ export default function ClassDetails() {
       }
     });
 
+    // Validate final quiz information.
+    if (
+      !finalQuiz.finalQuizDate ||
+      !finalQuiz.finalQuizStartTime ||
+      !finalQuiz.finalQuizEndTime
+    ) {
+      errors.push("Please complete all final quiz details.");
+    } else {
+      const quizDate = new Date(`${finalQuiz.finalQuizDate}T00:00:00Z`);
+
+      const lastSessionDate = sessions[sessions.length - 1]?.sessionDate;
+
+      if (
+        !lastSessionDate ||
+        Number.isNaN(quizDate.getTime()) ||
+        quizDate.toISOString().slice(0, 10) !== finalQuiz.finalQuizDate
+      ) {
+        errors.push("Please select a valid final quiz date.");
+      } else {
+        const lastDate = new Date(`${lastSessionDate}T00:00:00Z`);
+
+        const daysDifference = (quizDate - lastDate) / (1000 * 60 * 60 * 24);
+
+        if (daysDifference < 1 || daysDifference > 7) {
+          errors.push(
+            "The final quiz must take place between 1 and 7 days after the last session.",
+          );
+        }
+      }
+
+      const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+      if (
+        !timeRegex.test(finalQuiz.finalQuizStartTime) ||
+        !timeRegex.test(finalQuiz.finalQuizEndTime)
+      ) {
+        errors.push("Please provide valid final quiz times.");
+      } else {
+        const start = getDuration(
+          finalQuiz.finalQuizStartTime,
+          finalQuiz.finalQuizEndTime,
+        );
+
+        if (!start) {
+          errors.push(
+            "The final quiz end time must be later than its start time.",
+          );
+        }
+      }
+    }
+
     return {
       valid: errors.length === 0,
       errors,
     };
-  }, [sessions, classInfo, assigning]);
-  // 7. SUBMIT ALL SESSIONS
+  }, [sessions, classInfo, assigning, finalQuiz]);
+  // SUBMIT ALL SESSIONS
   const handleSubmit = async () => {
     if (!validation.valid) {
       setError(
@@ -287,6 +344,8 @@ export default function ClassDetails() {
             startTime: session.startTime,
             endTime: session.endTime,
           })),
+
+          finalQuiz,
         }),
       });
 
@@ -333,6 +392,37 @@ export default function ClassDetails() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const getFinalQuizDateLimits = () => {
+    if (sessions.length === 0) {
+      return { min: "", max: "" };
+    }
+
+    const orderedSessions = [...sessions].sort(
+      (a, b) =>
+        (a.sessionNumber ?? a.session_number) -
+        (b.sessionNumber ?? b.session_number),
+    );
+
+    const lastSession = orderedSessions[orderedSessions.length - 1];
+
+    if (!lastSession.sessionDate) {
+      return { min: "", max: "" };
+    }
+
+    const lastDate = new Date(`${lastSession.sessionDate}T00:00:00Z`);
+
+    const minDate = new Date(lastDate);
+    minDate.setUTCDate(minDate.getUTCDate() + 1);
+
+    const maxDate = new Date(lastDate);
+    maxDate.setUTCDate(maxDate.getUTCDate() + 7);
+
+    return {
+      min: minDate.toISOString().slice(0, 10),
+      max: maxDate.toISOString().slice(0, 10),
+    };
   };
   // START EDITING A SESSION
   const handleStartEdit = (session) => {
@@ -557,7 +647,7 @@ export default function ClassDetails() {
 
     setDeletingSession(null);
   };
-  // 8. LOADING AND ERROR STATES
+  // LOADING AND ERROR STATES
   if (loading) {
     return <p>Loading class details...</p>;
   }
@@ -576,7 +666,7 @@ export default function ClassDetails() {
   if (!classInfo) {
     return <p>Class not found.</p>;
   }
-  // 9. RENDER THE PAGE
+
   return (
     <div className="class-details-container">
       <h2>Class Details</h2>
@@ -761,6 +851,29 @@ export default function ClassDetails() {
               </tbody>
             </table>
           </div>
+          {/* FINAL QUIZ DETAILS */}
+          {sessions.length > 0 && (
+            <div className="final-quiz-details">
+              <h3>Final Quiz Information</h3>
+
+              <p>
+                <strong>Date:</strong>{" "}
+                {formatDate(sessions[sessions.length - 1].final_quiz_date)}
+              </p>
+
+              <p>
+                <strong>Start time:</strong>{" "}
+                {formatTime(
+                  sessions[sessions.length - 1].final_quiz_start_time,
+                )}
+              </p>
+
+              <p>
+                <strong>End time:</strong>{" "}
+                {formatTime(sessions[sessions.length - 1].final_quiz_end_time)}
+              </p>
+            </div>
+          )}
         </div>
       ) : null}
 
@@ -891,6 +1004,83 @@ export default function ClassDetails() {
                 })}
               </tbody>
             </table>
+          </div>
+
+          {/* FINAL QUIZ INFORMATION */}
+
+          <div className="final-quiz-section">
+            <h3>Final Quiz</h3>
+
+            <p>
+              The final quiz must take place between one and seven days after
+              the last session.
+            </p>
+
+            {(() => {
+              const limits = getFinalQuizDateLimits();
+
+              return (
+                <>
+                  <div>
+                    <label htmlFor="finalQuizDate">Final Quiz Date</label>
+
+                    <input
+                      id="finalQuizDate"
+                      type="date"
+                      value={finalQuiz.finalQuizDate}
+                      min={limits.min}
+                      max={limits.max}
+                      disabled={!limits.min}
+                      onChange={(e) =>
+                        setFinalQuiz((previous) => ({
+                          ...previous,
+                          finalQuizDate: e.target.value,
+                        }))
+                      }
+                    />
+
+                    {limits.min && (
+                      <small>
+                        Permitted dates: {limits.min} to {limits.max}
+                      </small>
+                    )}
+                  </div>
+
+                  <div>
+                    <label htmlFor="finalQuizStartTime">Start Time</label>
+
+                    <input
+                      id="finalQuizStartTime"
+                      type="time"
+                      value={finalQuiz.finalQuizStartTime}
+                      onChange={(e) =>
+                        setFinalQuiz((previous) => ({
+                          ...previous,
+                          finalQuizStartTime: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="finalQuizEndTime">End Time</label>
+
+                    <input
+                      id="finalQuizEndTime"
+                      type="time"
+                      min={finalQuiz.finalQuizStartTime || undefined}
+                      value={finalQuiz.finalQuizEndTime}
+                      onChange={(e) =>
+                        setFinalQuiz((previous) => ({
+                          ...previous,
+                          finalQuizEndTime: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           {validation.errors.length > 0 && (
