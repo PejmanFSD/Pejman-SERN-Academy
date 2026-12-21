@@ -20,6 +20,7 @@ import PendingClasses from "./Components/classes/PendingClasses";
 import MyClasses from "./Components/classes/MyClasses";
 import ClassReconsiderations from "./Components/classes/ClassReconsiderations";
 import ClassDetails from "./Components/classes/ClassDetails";
+import FinalQuiz from "./Components/classes/FinalQuiz";
 
 // import AboutAcademy from "./Components/AboutAcademy";
 import "./App.css";
@@ -256,6 +257,10 @@ export default function App() {
                 <ClassDetails />
               </ProtectedRoute>
             }
+          />
+          <Route
+            path="/teacher/classes/:classId/final-quiz"
+            element={<FinalQuiz />}
           />
           <Route
             path="/principal/class-reconsiderations"

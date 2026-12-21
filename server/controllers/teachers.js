@@ -674,3 +674,128 @@ module.exports.deleteClassSession = catchAsync(async (req, res) => {
     throw error;
   }
 });
+
+module.exports.updateFinalQuiz = catchAsync(async (req, res) => {
+  const classId = Number(req.params.classId);
+
+  const {
+    finalQuizDate,
+    finalQuizStartTime,
+    finalQuizEndTime,
+  } = req.body || {};
+
+  if (!Number.isSafeInteger(classId) || classId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid class ID.",
+    });
+  }
+
+  const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+  const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+  const isValidDate = (value) => {
+    if (
+      typeof value !== "string" ||
+      !dateRegex.test(value)
+    ) {
+      return false;
+    }
+
+    const date = new Date(`${value}T00:00:00Z`);
+
+    return (
+      !Number.isNaN(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value
+    );
+  };
+
+  if (
+    !isValidDate(finalQuizDate) ||
+    typeof finalQuizStartTime !== "string" ||
+    typeof finalQuizEndTime !== "string" ||
+    !timeRegex.test(finalQuizStartTime) ||
+    !timeRegex.test(finalQuizEndTime)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Please provide valid final quiz details.",
+    });
+  }
+
+  const toMinutes = (time) => {
+    const [hours, minutes] = time.split(":").map(Number);
+    return hours * 60 + minutes;
+  };
+
+  if (toMinutes(finalQuizEndTime) <= toMinutes(finalQuizStartTime)) {
+    return res.status(400).json({
+      success: false,
+      message: "The final quiz end time must be later than its start time.",
+    });
+  }
+
+  try {
+    await Teachers.updateFinalQuiz(
+      classId,
+      req.session.user_id,
+      {
+        finalQuizDate,
+        finalQuizStartTime,
+        finalQuizEndTime,
+      }
+    );
+
+    const result = await Teachers.getClassDetails(
+      classId,
+      req.session.user_id
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "The final quiz information has been updated successfully.",
+      class: result.recordsets[0][0],
+      sessions: result.recordsets[1],
+    });
+
+  } catch (error) {
+    if (error.message === "CLASS_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        message: "Class not found.",
+      });
+    }
+
+    if (error.message === "CLASS_NOT_APPROVED") {
+      return res.status(400).json({
+        success: false,
+        message: "Only approved classes can be edited.",
+      });
+    }
+
+    if (error.message === "SESSIONS_NOT_ASSIGNED") {
+      return res.status(409).json({
+        success: false,
+        message: "Class sessions have not been assigned yet.",
+      });
+    }
+
+    if (error.message === "INVALID_FINAL_QUIZ_DATE") {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The final quiz must take place between 1 and 7 days after the last session.",
+      });
+    }
+
+    if (error.message === "INVALID_FINAL_QUIZ_TIME") {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The final quiz end time must be later than its start time.",
+      });
+    }
+
+    throw error;
+  }
+});

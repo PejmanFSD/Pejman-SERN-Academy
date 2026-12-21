@@ -50,4 +50,9 @@ router.delete(
   teachersController.deleteClassSession,
 );
 
+router.patch(
+  "/classes/:classId/final-quiz",
+  requireRole("Teacher"),
+  teachersController.updateFinalQuiz,
+);
 module.exports = router;

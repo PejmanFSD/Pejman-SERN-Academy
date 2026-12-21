@@ -12,6 +12,50 @@ export default function ClassDetails() {
     finalQuizStartTime: "",
     finalQuizEndTime: "",
   });
+  const getSavedFinalQuizDateLimits = () => {
+    if (!sessions || sessions.length === 0) {
+      return {
+        min: "",
+        max: "",
+      };
+    }
+
+    // Find the last session.
+    const orderedSessions = [...sessions].sort(
+      (a, b) =>
+        (a.session_number ?? a.sessionNumber) -
+        (b.session_number ?? b.sessionNumber),
+    );
+
+    const lastSession = orderedSessions[orderedSessions.length - 1];
+
+    // Convert the last session date into YYYY-MM-DD.
+    const lastSessionDate = formatDateForInput(
+      lastSession.session_date ?? lastSession.sessionDate,
+    );
+
+    if (!lastSessionDate) {
+      return {
+        min: "",
+        max: "",
+      };
+    }
+
+    const lastDate = new Date(`${lastSessionDate}T00:00:00Z`);
+
+    // Minimum: one day after the last session.
+    const minDate = new Date(lastDate);
+    minDate.setUTCDate(minDate.getUTCDate() + 1);
+
+    // Maximum: seven days after the last session.
+    const maxDate = new Date(lastDate);
+    maxDate.setUTCDate(maxDate.getUTCDate() + 7);
+
+    return {
+      min: minDate.toISOString().slice(0, 10),
+      max: maxDate.toISOString().slice(0, 10),
+    };
+  };
   const [assigning, setAssigning] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -29,6 +73,17 @@ export default function ClassDetails() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingSession, setDeletingSession] = useState(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [isEditingFinalQuizDateAndTime, setIsEditingFinalQuizDateAndTime] =
+    useState(false);
+  const [editedFinalQuiz, setEditedFinalQuiz] = useState({
+    finalQuizDate: "",
+    finalQuizStartTime: "",
+    finalQuizEndTime: "",
+  });
+
+  const [isSubmittingFinalQuizEdit, setIsSubmittingFinalQuizEdit] =
+    useState(false);
   // FETCH CLASS DETAILS AND EXISTING SESSIONS
   useEffect(() => {
     const fetchClassDetails = async () => {
@@ -641,6 +696,112 @@ export default function ClassDetails() {
       setDeleting(false);
     }
   };
+
+  const handleEditFinalQuiz = () => {
+    setEditedFinalQuiz({
+      finalQuizDate: finalQuiz.finalQuizDate,
+      finalQuizStartTime: finalQuiz.finalQuizStartTime,
+      finalQuizEndTime: finalQuiz.finalQuizEndTime,
+    });
+
+    setIsEditingFinalQuizDateAndTime(true);
+    setError("");
+    setSuccess("");
+  };
+
+  const handleEditedFinalQuizChange = (field, value) => {
+    setEditedFinalQuiz((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
+  };
+
+  const handleSubmitFinalQuizEdit = async (e) => {
+    e.preventDefault();
+
+    const { finalQuizDate, finalQuizStartTime, finalQuizEndTime } =
+      editedFinalQuiz;
+
+    // 1. Check that all fields are completed.
+    if (!finalQuizDate || !finalQuizStartTime || !finalQuizEndTime) {
+      setError("Please complete all final quiz details.");
+      return;
+    }
+
+    // 2. Validate the date (1–7 days after last session).
+    const limits = getSavedFinalQuizDateLimits();
+
+    if (finalQuizDate < limits.min || finalQuizDate > limits.max) {
+      setError(
+        "The final quiz must take place between 1 and 7 days after the last session.",
+      );
+      return;
+    }
+
+    // 3. Validate the time.
+    if (finalQuizEndTime <= finalQuizStartTime) {
+      setError("The end time must be later than the start time.");
+      return;
+    }
+
+    try {
+      setIsSubmittingFinalQuizEdit(true);
+      setError("");
+      setSuccess("");
+
+      const response = await fetch(`/teachers/classes/${classId}/final-quiz`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(editedFinalQuiz),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Could not update the final quiz.");
+      }
+
+      // 4. Update the saved final quiz information.
+      // Update the finalQuiz state.
+      setFinalQuiz({
+        finalQuizDate: editedFinalQuiz.finalQuizDate,
+        finalQuizStartTime: editedFinalQuiz.finalQuizStartTime,
+        finalQuizEndTime: editedFinalQuiz.finalQuizEndTime,
+      });
+
+      // Update the sessions state as well.
+      setSessions((previousSessions) =>
+        previousSessions.map((session, index) =>
+          index === previousSessions.length - 1
+            ? {
+                ...session,
+                final_quiz_date: editedFinalQuiz.finalQuizDate,
+                final_quiz_start_time: editedFinalQuiz.finalQuizStartTime,
+                final_quiz_end_time: editedFinalQuiz.finalQuizEndTime,
+              }
+            : session,
+        ),
+      );
+
+      // Close the edit form.
+      setIsEditingFinalQuizDateAndTime(false);
+
+      setSuccess("Final quiz information updated successfully!");
+
+      // 5. Close the edit form.
+      setIsEditingFinalQuizDateAndTime(false);
+
+      setSuccess("Final quiz information updated successfully!");
+    } catch (err) {
+      setError(err.message || "Something went wrong.");
+    } finally {
+      setIsSubmittingFinalQuizEdit(false);
+    }
+  };
+
   // CANCEL DELETION
   const handleCancelDelete = () => {
     if (deleting) return;
@@ -873,6 +1034,100 @@ export default function ClassDetails() {
                 {formatTime(sessions[sessions.length - 1].final_quiz_end_time)}
               </p>
             </div>
+          )}
+
+          {/* FINAL QUIZ ACTIONS */}
+
+          {finalQuiz.finalQuizDate &&
+            finalQuiz.finalQuizStartTime &&
+            finalQuiz.finalQuizEndTime &&
+            !isEditingFinalQuizDateAndTime && (
+              <div className="final-quiz-actions">
+                <button type="button" onClick={handleEditFinalQuiz}>
+                  Edit final quiz date and time
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(`/teacher/classes/${classId}/final-quiz`)
+                  }
+                >
+                  Create the final quiz
+                </button>
+              </div>
+            )}
+
+          {/* EDIT FINAL QUIZ FORM */}
+
+          {isEditingFinalQuizDateAndTime && (
+            <form onSubmit={handleSubmitFinalQuizEdit}>
+              <div>
+                <label htmlFor="editedFinalQuizDate">Final Quiz Date</label>
+
+                <input
+                  id="editedFinalQuizDate"
+                  type="date"
+                  min={getSavedFinalQuizDateLimits().min}
+                  max={getSavedFinalQuizDateLimits().max}
+                  value={editedFinalQuiz.finalQuizDate}
+                  onChange={(e) =>
+                    handleEditedFinalQuizChange("finalQuizDate", e.target.value)
+                  }
+                  required
+                />
+              </div>
+
+              <div>
+                <label htmlFor="editedFinalQuizStartTime">Start Time</label>
+
+                <input
+                  id="editedFinalQuizStartTime"
+                  type="time"
+                  value={editedFinalQuiz.finalQuizStartTime}
+                  onChange={(e) =>
+                    handleEditedFinalQuizChange(
+                      "finalQuizStartTime",
+                      e.target.value,
+                    )
+                  }
+                  required
+                />
+              </div>
+
+              <div>
+                <label htmlFor="editedFinalQuizEndTime">End Time</label>
+
+                <input
+                  id="editedFinalQuizEndTime"
+                  type="time"
+                  min={editedFinalQuiz.finalQuizStartTime || undefined}
+                  value={editedFinalQuiz.finalQuizEndTime}
+                  onChange={(e) =>
+                    handleEditedFinalQuizChange(
+                      "finalQuizEndTime",
+                      e.target.value,
+                    )
+                  }
+                  required
+                />
+              </div>
+
+              <button type="submit" disabled={isSubmittingFinalQuizEdit}>
+                {isSubmittingFinalQuizEdit ? "Submitting..." : "Submit"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditingFinalQuizDateAndTime(false);
+                  setError("");
+                }}
+                disabled={isSubmittingFinalQuizEdit}
+              >
+                Cancel
+              </button>
+            </form>
           )}
         </div>
       ) : null}

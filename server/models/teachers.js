@@ -794,3 +794,118 @@ module.exports.deleteClassSession = async (
     throw error;
   }
 };
+
+module.exports.updateFinalQuiz = async (
+  classId,
+  teacherId,
+  { finalQuizDate, finalQuizStartTime, finalQuizEndTime }
+) => {
+  const pool = await connectDB();
+  const transaction = new sql.Transaction(pool);
+
+  let transactionStarted = false;
+  let transactionCommitted = false;
+
+  try {
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    transactionStarted = true;
+
+    // Verify ownership and class approval.
+    const classResult = await new sql.Request(transaction)
+      .input("classId", sql.Int, classId)
+      .input("teacherId", sql.Int, teacherId)
+      .query(`
+        SELECT class_id, status
+        FROM dbo.Classes WITH (UPDLOCK, HOLDLOCK)
+        WHERE class_id = @classId
+          AND teacher_id = @teacherId;
+      `);
+
+    if (classResult.recordset.length !== 1) {
+      throw new Error("CLASS_NOT_FOUND");
+    }
+
+    if (classResult.recordset[0].status !== "Approved") {
+      throw new Error("CLASS_NOT_APPROVED");
+    }
+
+    // Lock and retrieve the last session.
+    const sessionResult = await new sql.Request(transaction)
+      .input("classId", sql.Int, classId)
+      .query(`
+        SELECT TOP (1)
+          session_id,
+          session_date
+        FROM dbo.ClassSessions WITH (UPDLOCK, HOLDLOCK)
+        WHERE class_id = @classId
+        ORDER BY session_number DESC;
+      `);
+
+    if (sessionResult.recordset.length === 0) {
+      throw new Error("SESSIONS_NOT_ASSIGNED");
+    }
+
+    const lastSession = sessionResult.recordset[0];
+
+    const lastDate = new Date(
+      `${lastSession.session_date.toISOString().slice(0, 10)}T00:00:00Z`
+    );
+
+    const quizDate = new Date(
+      `${finalQuizDate}T00:00:00Z`
+    );
+
+    const daysDifference =
+      (quizDate.getTime() - lastDate.getTime()) /
+      (1000 * 60 * 60 * 24);
+
+    if (daysDifference < 1 || daysDifference > 7) {
+      throw new Error("INVALID_FINAL_QUIZ_DATE");
+    }
+
+    const toMinutes = (time) => {
+      const [hours, minutes] = time.split(":").map(Number);
+      return hours * 60 + minutes;
+    };
+
+    if (
+      toMinutes(finalQuizEndTime) <=
+      toMinutes(finalQuizStartTime)
+    ) {
+      throw new Error("INVALID_FINAL_QUIZ_TIME");
+    }
+
+    // Update the quiz information in the last session row.
+    await new sql.Request(transaction)
+      .input("sessionId", sql.Int, lastSession.session_id)
+      .input("finalQuizDate", sql.Date, finalQuizDate)
+      .input("finalQuizStartTime", sql.VarChar(5), finalQuizStartTime)
+      .input("finalQuizEndTime", sql.VarChar(5), finalQuizEndTime)
+      .query(`
+        UPDATE dbo.ClassSessions
+        SET
+          final_quiz_date = @finalQuizDate,
+          final_quiz_start_time =
+            CONVERT(TIME(0), @finalQuizStartTime),
+          final_quiz_end_time =
+            CONVERT(TIME(0), @finalQuizEndTime)
+        WHERE session_id = @sessionId;
+      `);
+
+    await transaction.commit();
+    transactionCommitted = true;
+
+    return { success: true };
+
+  } catch (error) {
+    if (transactionStarted && !transactionCommitted) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        // Preserve the original error.
+      }
+    }
+
+    throw error;
+  }
+};
