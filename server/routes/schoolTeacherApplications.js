@@ -93,5 +93,11 @@ router.patch(
   requireRole("Principal"),
   catchAsync(controller.denyClassReconsideration)
 );
+// PRINCIPAL: GET ALL APPROVED CLASSES
+router.get(
+  "/principal/classes/approved",
+  requireRole("Principal"),
+  catchAsync(controller.getAllApprovedClasses)
+);
 
 module.exports = router;

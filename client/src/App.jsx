@@ -18,6 +18,7 @@ import TeacherSchoolDetails from "./Components/schools/TeacherSchoolDetails";
 import CreateClass from "./Components/classes/CreateClass";
 import PendingClasses from "./Components/classes/PendingClasses";
 import MyClasses from "./Components/classes/MyClasses";
+import AllClasses from "./Components/classes/AllClasses";
 import ClassReconsiderations from "./Components/classes/ClassReconsiderations";
 import ClassDetails from "./Components/classes/ClassDetails";
 import FinalQuiz from "./Components/classes/FinalQuiz";
@@ -208,6 +209,18 @@ export default function App() {
                 allowedRoles={["Principal"]}
               >
                 <PrincipalSchoolDetails />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/principal/all-classes"
+            element={
+              <ProtectedRoute
+                currentUser={currentUser}
+                isAuthChecked={isAuthChecked}
+                allowedRoles={["Principal"]}
+              >
+                <AllClasses />
               </ProtectedRoute>
             }
           />

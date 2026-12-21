@@ -1,0 +1,75 @@
+
+.all-classes-container {
+  width: 100%;
+  margin: 20px auto;
+}
+
+.all-classes-container h2 {
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.all-classes-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.all-classes-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: center;
+  background-color: white;
+}
+
+.all-classes-table th,
+.all-classes-table td {
+  padding: 12px 10px;
+  border: 1px solid #ddd;
+  white-space: nowrap;
+}
+
+.all-classes-table th {
+  background-color: #f2f2f2;
+  font-weight: bold;
+}
+
+.all-classes-table tbody tr:nth-child(even) {
+  background-color: #f9f9f9;
+}
+
+.all-classes-table tbody tr:hover {
+  background-color: #eeeeee;
+}
+
+.all-classes-pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  margin-top: 20px;
+}
+
+.all-classes-pagination button {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 5px;
+  background-color: #007bff;
+  color: white;
+  cursor: pointer;
+}
+
+.all-classes-pagination button:disabled {
+  background-color: #cccccc;
+  cursor: not-allowed;
+}
+
+.all-classes-message {
+  text-align: center;
+  margin: 25px 0;
+}
+
+.all-classes-error {
+  color: red;
+  text-align: center;
+  margin: 25px 0;
+}

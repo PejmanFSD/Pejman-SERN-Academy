@@ -612,3 +612,72 @@ module.exports.denyClassReconsideration = async (
       SELECT @@ROWCOUNT AS affectedRows;
     `);
 };
+// GET ALL APPROVED CLASSES FOR A PRINCIPAL
+module.exports.getAllApprovedClasses = async (
+  principalId,
+  page,
+  pageSize = 8,
+) => {
+  const pool = await connectDB();
+
+  return pool
+    .request()
+    .input("principalId", sql.Int, principalId)
+    .input("offset", sql.Int, (page - 1) * pageSize)
+    .input("pageSize", sql.Int, pageSize)
+    .query(`
+      SELECT
+        cl.class_id,
+        cl.class_name,
+        sub.subject_name,
+        u.username AS teacher_name,
+        cl.start_date,
+        cl.end_date,
+        quiz.final_quiz_date AS quiz_date,
+        cl.capacity
+
+      FROM dbo.Classes AS cl
+
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+
+      INNER JOIN dbo.Users AS u
+        ON u.user_id = cl.teacher_id
+
+      INNER JOIN dbo.Subjects AS sub
+        ON sub.subject_id = cl.subject_id
+
+      OUTER APPLY (
+        SELECT TOP 1
+          cs.final_quiz_date
+        FROM dbo.ClassSessions AS cs
+        WHERE cs.class_id = cl.class_id
+          AND cs.final_quiz_date IS NOT NULL
+        ORDER BY
+          cs.session_number DESC,
+          cs.session_id DESC
+      ) AS quiz
+
+      WHERE
+        s.principal_id = @principalId
+        AND cl.status = 'Approved'
+
+      ORDER BY
+        cl.start_date DESC,
+        cl.class_id DESC
+
+      OFFSET @offset ROWS
+      FETCH NEXT @pageSize ROWS ONLY;
+
+      SELECT COUNT(*) AS totalClasses
+
+      FROM dbo.Classes AS cl
+
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+
+      WHERE
+        s.principal_id = @principalId
+        AND cl.status = 'Approved';
+    `);
+};
