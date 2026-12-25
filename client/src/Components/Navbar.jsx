@@ -139,6 +139,14 @@ export default function Navbar({
           currentUser.role === "Principal" &&
           !error &&
           !isLoggingOut && (
+            <button onClick={() => navigate("/principal/classes/create")}>
+              Create New Class
+            </button>
+          )}
+        {currentUser &&
+          currentUser.role === "Principal" &&
+          !error &&
+          !isLoggingOut && (
             <button onClick={() => navigate("/principal/all-classes")}>
               All Classes
             </button>

@@ -115,14 +115,27 @@ export default function ClassDetails() {
         const savedSessions = data.sessions || [];
 
         if (savedSessions.length > 0) {
+          const savedSessions = data.sessions || [];
+
           setSessions(savedSessions);
-          // The final quiz information is stored in the last session row.
+
+          const allSessionsAreUnscheduled =
+            savedSessions.length === data.class.number_of_sessions &&
+            savedSessions.every(
+              (session) =>
+                !session.session_date &&
+                !session.start_time &&
+                !session.end_time,
+            );
+
+          setAssigning(allSessionsAreUnscheduled);
+
           const lastSession = savedSessions[savedSessions.length - 1];
 
           setFinalQuiz({
-            finalQuizDate: formatDateForInput(lastSession.final_quiz_date),
-            finalQuizStartTime: formatTime(lastSession.final_quiz_start_time),
-            finalQuizEndTime: formatTime(lastSession.final_quiz_end_time),
+            finalQuizDate: formatDateForInput(lastSession?.final_quiz_date),
+            finalQuizStartTime: formatTime(lastSession?.final_quiz_start_time),
+            finalQuizEndTime: formatTime(lastSession?.final_quiz_end_time),
           });
           setAssigning(false);
         } else if (data.class.status === "Approved") {

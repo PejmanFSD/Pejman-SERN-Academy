@@ -410,26 +410,14 @@ module.exports.assignClassSessions = async (
         );
 
       await request.query(`
-        INSERT INTO dbo.ClassSessions (
-          session_number,
-          session_date,
-          start_time,
-          end_time,
-          class_id,
-          final_quiz_date,
-          final_quiz_start_time,
-          final_quiz_end_time
-        )
-        VALUES (
-          @sessionNumber,
-          @sessionDate,
-          CONVERT(TIME(0), @startTime),
-          CONVERT(TIME(0), @endTime),
-          @classId,
-          @finalQuizDate,
-          CONVERT(TIME(0), @finalQuizStartTime),
-          CONVERT(TIME(0), @finalQuizEndTime)
-        );
+        UPDATE dbo.ClassSessions
+        SET
+            session_date = @sessionDate,
+            start_time = @startTime,
+            end_time = @endTime
+        WHERE
+            class_id = @classId
+            AND session_number = @sessionNumber;
       `);
     }
 

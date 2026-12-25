@@ -19,6 +19,7 @@ const subjectRoutes = require("./routes/subjects");
 const teachersRoutes = require("./routes/teachers");
 const teacherExpertiseRoutes = require("./routes/teacherExpertise");
 const teacherSchoolsRoutes = require("./routes/teacherSchools");
+const principalsRoutes = require("./routes/principals");
 
 const { connectDB } = require("./config/db");
 // Create Express app
@@ -51,6 +52,7 @@ app.use("/", subjectRoutes);
 app.use("/teachers", teachersRoutes);
 app.use("/teachers", teacherExpertiseRoutes);
 app.use("/teacher", teacherSchoolsRoutes);
+app.use("/principals", principalsRoutes);
 // Test route
 app.get("/", (req, res) => {
   res.json({
