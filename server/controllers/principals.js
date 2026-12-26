@@ -1,4 +1,3 @@
-
 const Principals = require("../models/principals");
 
 const isPositiveInteger = (value) =>
@@ -12,9 +11,38 @@ const isValidDate = (value) => {
   const date = new Date(`${value}T00:00:00.000Z`);
 
   return (
-    !Number.isNaN(date.getTime()) &&
-    date.toISOString().slice(0, 10) === value
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
   );
+};
+
+const addDays = (dateString, days) => {
+  const date = new Date(`${dateString}T00:00:00.000Z`);
+
+  date.setUTCDate(date.getUTCDate() + days);
+
+  return date.toISOString().slice(0, 10);
+};
+
+const isValidTime = (value) => {
+  if (typeof value !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+    return false;
+  }
+
+  return true;
+};
+
+const hasMinimumDuration = (startTime, endTime) => {
+  if (!isValidTime(startTime) || !isValidTime(endTime)) {
+    return false;
+  }
+
+  const toMinutes = (time) => {
+    const [hours, minutes] = time.split(":").map(Number);
+
+    return hours * 60 + minutes;
+  };
+
+  return toMinutes(endTime) - toMinutes(startTime) >= 60;
 };
 
 const PrincipalsController = {
@@ -38,13 +66,15 @@ const PrincipalsController = {
 
       const teachers = await Principals.getApprovedTeachers(
         req.session.user_id,
-        schoolId
+        schoolId,
       );
 
       res.status(200).json({ teachers });
     } catch (error) {
       console.error("getApprovedTeachers:", error);
-      res.status(500).json({ message: "Could not retrieve approved teachers." });
+      res
+        .status(500)
+        .json({ message: "Could not retrieve approved teachers." });
     }
   },
 
@@ -62,13 +92,15 @@ const PrincipalsController = {
       const subjects = await Principals.getEligibleSubjects(
         req.session.user_id,
         schoolId,
-        teacherId
+        teacherId,
       );
 
       res.status(200).json({ subjects });
     } catch (error) {
       console.error("getEligibleSubjects:", error);
-      res.status(500).json({ message: "Could not retrieve eligible subjects." });
+      res
+        .status(500)
+        .json({ message: "Could not retrieve eligible subjects." });
     }
   },
 
@@ -86,20 +118,25 @@ const PrincipalsController = {
         startDate,
         endDate,
         finalQuizDate,
+        sessions,
+        finalQuizTimes,
       } = req.body;
 
       // 1. Validate class name.
+
       if (
         typeof className !== "string" ||
         !className.trim() ||
         className.trim().length > 200
       ) {
         return res.status(400).json({
-          message: "Please provide a valid class name (maximum 200 characters).",
+          message:
+            "Please provide a valid class name (maximum 200 characters).",
         });
       }
 
       // 2. Validate IDs, capacity, and number of sessions.
+
       if (
         !isPositiveInteger(Number(schoolId)) ||
         !isPositiveInteger(Number(teacherId)) ||
@@ -113,19 +150,24 @@ const PrincipalsController = {
         });
       }
 
+      const sessionCount = Number(numberOfSessions);
+
       // 3. Validate date formats.
+
       if (
         !isValidDate(startDate) ||
         !isValidDate(endDate) ||
         !isValidDate(finalQuizDate)
       ) {
         return res.status(400).json({
-          message: "Please provide valid start, end, and final quiz dates.",
+          message: "Please provide valid class dates.",
         });
       }
 
       // 4. The class start date must be after today.
+
       const today = new Date();
+
       const todayString = [
         today.getFullYear(),
         String(today.getMonth() + 1).padStart(2, "0"),
@@ -138,22 +180,100 @@ const PrincipalsController = {
         });
       }
 
-      // 5. The end date must simply be later than the start date.
-      // The number of sessions is independent of the class duration.
-      if (endDate <= startDate) {
+      // 5. The end date must be at least
+      // start date + number of sessions.
+
+      const minimumEndDate = addDays(startDate, sessionCount);
+
+      if (endDate < minimumEndDate) {
         return res.status(400).json({
-          message: "The end date must be later than the start date.",
+          message:
+            "The class end date must be at least the start date plus the number of sessions.",
         });
       }
 
-      // 6. The final quiz date must be after the class end date.
-      if (finalQuizDate <= endDate) {
+      // 6. Final quiz must be at least one day
+      // after the class end date.
+
+      const minimumQuizDate = addDays(endDate, 1);
+
+      if (finalQuizDate < minimumQuizDate) {
         return res.status(400).json({
-          message: "The final quiz date must be after the class end date.",
+          message:
+            "The final quiz date must be at least one day after the class end date.",
         });
       }
 
-      // 7. Create the class.
+      // 7. Validate the sessions array.
+
+      if (!Array.isArray(sessions) || sessions.length !== sessionCount) {
+        return res.status(400).json({
+          message:
+            "The number of submitted sessions must match the number of class sessions.",
+        });
+      }
+
+      let previousSessionDate = "";
+
+      for (let index = 0; index < sessions.length; index++) {
+        const session = sessions[index];
+
+        // Session numbers must be sequential.
+
+        if (session.sessionNumber !== index + 1) {
+          return res.status(400).json({
+            message: `Invalid session number at row ${index + 1}.`,
+          });
+        }
+
+        // Validate session date.
+
+        if (!isValidDate(session.sessionDate)) {
+          return res.status(400).json({
+            message: `Please provide a valid date for Session ${index + 1}.`,
+          });
+        }
+
+        if (session.sessionDate < startDate || session.sessionDate > endDate) {
+          return res.status(400).json({
+            message: `Session ${index + 1} must be between the class start and end dates.`,
+          });
+        }
+
+        // Each session must be at least one day
+        // after the previous session.
+
+        if (previousSessionDate && session.sessionDate <= previousSessionDate) {
+          return res.status(400).json({
+            message: `Session ${index + 1} must be at least one day after the previous session.`,
+          });
+        }
+
+        // Validate session times.
+
+        if (!hasMinimumDuration(session.startTime, session.endTime)) {
+          return res.status(400).json({
+            message: `Session ${index + 1} must have an end time at least one hour after its start time.`,
+          });
+        }
+
+        previousSessionDate = session.sessionDate;
+      }
+
+      // 8. Validate final quiz times.
+
+      if (
+        !finalQuizTimes ||
+        !hasMinimumDuration(finalQuizTimes.startTime, finalQuizTimes.endTime)
+      ) {
+        return res.status(400).json({
+          message:
+            "The final quiz must have an end time at least one hour after its start time.",
+        });
+      }
+
+      // 9. Create the class and its sessions.
+
       const result = await Principals.createClass({
         principalId,
         schoolId: Number(schoolId),
@@ -161,13 +281,15 @@ const PrincipalsController = {
         subjectId: Number(subjectId),
         className: className.trim(),
         capacity: Number(capacity),
-        numberOfSessions: Number(numberOfSessions),
+        numberOfSessions: sessionCount,
         startDate,
         endDate,
         finalQuizDate,
+        sessions,
+        finalQuizTimes,
       });
 
-      res.status(201).json({
+      return res.status(201).json({
         message: "The class has been created successfully.",
         classId: result.classId,
       });
@@ -175,6 +297,7 @@ const PrincipalsController = {
       console.error("createClass:", error);
 
       // SQL Server unique-index violation.
+
       if (error.number === 2601 || error.number === 2627) {
         return res.status(409).json({
           message: "A class with this name already exists in this school.",
@@ -185,10 +308,12 @@ const PrincipalsController = {
         error.message ===
         "The selected school, teacher, or subject is not eligible."
       ) {
-        return res.status(400).json({ message: error.message });
+        return res.status(400).json({
+          message: error.message,
+        });
       }
 
-      res.status(500).json({
+      return res.status(500).json({
         message: "Could not create the class.",
       });
     }

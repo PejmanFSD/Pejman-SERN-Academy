@@ -21,6 +21,14 @@ export default function CreateClass() {
     endDate: "",
     finalQuizDate: "",
   });
+  const [showSessionForm, setShowSessionForm] = useState(false);
+
+  const [sessions, setSessions] = useState([]);
+
+  const [finalQuizTimes, setFinalQuizTimes] = useState({
+    startTime: "",
+    endTime: "",
+  });
 
   useEffect(() => {
     const fetchSchools = async () => {
@@ -43,14 +51,38 @@ export default function CreateClass() {
 
     fetchSchools();
   }, []);
+
   const handleChange = (e) => {
     const { name, value } = e.target;
 
-    setFormData((previous) => ({
-      ...previous,
-      [name]: value,
-    }));
+    if (["startDate", "endDate", "numberOfSessions"].includes(name)) {
+      setShowSessionForm(false);
+      setSessions([]);
+      setFinalQuizTimes({
+        startTime: "",
+        endTime: "",
+      });
+    }
+
+    setFormData((previous) => {
+      const updated = {
+        ...previous,
+        [name]: value,
+      };
+
+      if (name === "startDate" || name === "numberOfSessions") {
+        updated.endDate = "";
+        updated.finalQuizDate = "";
+      }
+
+      if (name === "endDate") {
+        updated.finalQuizDate = "";
+      }
+
+      return updated;
+    });
   };
+
   const handleSchoolChange = async (e) => {
     const schoolId = e.target.value;
 
@@ -120,10 +152,26 @@ export default function CreateClass() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    if (!isClassFormValid()) {
+      setError("Please complete the class information correctly.");
+      return;
+    }
+
+    if (!isScheduleValid()) {
+      setError("Please complete the session schedule correctly.");
+      return;
+    }
+
     try {
       setSubmitting(true);
       setError("");
       setSuccess("");
+
+      const payload = {
+        ...formData,
+        sessions,
+        finalQuizTimes,
+      };
 
       const response = await fetch("/principals/classes", {
         method: "POST",
@@ -131,15 +179,10 @@ export default function CreateClass() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(payload),
       });
 
       const data = await response.json();
-
-      console.log("Create Class Response:", {
-        status: response.status,
-        data,
-      });
 
       if (!response.ok) {
         throw new Error(data.message || "Could not create the class.");
@@ -147,11 +190,13 @@ export default function CreateClass() {
 
       setSuccess(data.message);
 
-      // Optionally navigate to the newly created class.
-      // navigate(`/principal/classes/${data.classId}`);
+      setShowSessionForm(false);
+
+      console.log("Created Class:", data);
     } catch (error) {
-          console.error("Create Class Error:", error);
-          setError(error.message || "Could not create the class.");
+      console.error("Create Class Error:", error);
+
+      setError(error.message || "Could not create the class.");
     } finally {
       setSubmitting(false);
     }
@@ -163,6 +208,263 @@ export default function CreateClass() {
 
     return nextDate.toISOString().split("T")[0];
   };
+
+  const addDays = (dateString, days) => {
+    const date = new Date(`${dateString}T00:00:00Z`);
+
+    date.setUTCDate(date.getUTCDate() + days);
+
+    return date.toISOString().split("T")[0];
+  };
+
+  const getMinimumEndDate = () => {
+    if (!formData.startDate || !formData.numberOfSessions) {
+      return "";
+    }
+
+    return addDays(formData.startDate, Number(formData.numberOfSessions));
+  };
+
+  const minEndDate = getMinimumEndDate();
+
+  const minFinalQuizDate = formData.endDate ? addDays(formData.endDate, 1) : "";
+
+  const handleAssignSessions = () => {
+    const number = Number(formData.numberOfSessions);
+
+    const newSessions = Array.from({ length: number }, (_, index) => ({
+      sessionNumber: index + 1,
+      sessionDate: "",
+      startTime: "",
+      endTime: "",
+    }));
+
+    setSessions(newSessions);
+
+    setFinalQuizTimes({
+      startTime: "",
+      endTime: "",
+    });
+
+    setShowSessionForm(true);
+
+    setError("");
+    setSuccess("");
+  };
+
+  const isClassFormValid = () => {
+    const {
+      schoolId,
+      teacherId,
+      subjectId,
+      className,
+      capacity,
+      numberOfSessions,
+      startDate,
+      endDate,
+      finalQuizDate,
+    } = formData;
+
+    if (
+      !schoolId ||
+      !teacherId ||
+      !subjectId ||
+      !className.trim() ||
+      !capacity ||
+      !numberOfSessions ||
+      !startDate ||
+      !endDate ||
+      !finalQuizDate
+    ) {
+      return false;
+    }
+
+    if (!Number.isInteger(Number(capacity)) || Number(capacity) <= 0) {
+      return false;
+    }
+
+    if (
+      !Number.isInteger(Number(numberOfSessions)) ||
+      Number(numberOfSessions) <= 0
+    ) {
+      return false;
+    }
+
+    if (endDate < minEndDate) return false;
+
+    if (finalQuizDate < minFinalQuizDate) return false;
+
+    return true;
+  };
+
+  const getSessionDateLimits = (index) => {
+    const previousDate =
+      index === 0 ? formData.startDate : sessions[index - 1].sessionDate;
+
+    const minDate =
+      index === 0
+        ? formData.startDate
+        : previousDate
+          ? addDays(previousDate, 1)
+          : "";
+
+    const remainingSessions = sessions.length - index - 1;
+
+    const maxDate = addDays(formData.endDate, -remainingSessions);
+
+    return {
+      minDate,
+      maxDate,
+    };
+  };
+
+  const handleSessionChange = (index, field, value) => {
+    setSessions((previous) => {
+      const updated = previous.map((session) => ({
+        ...session,
+      }));
+
+      updated[index][field] = value;
+
+      if (field === "sessionDate") {
+        for (let i = index + 1; i < updated.length; i++) {
+          const previousDate = updated[i - 1].sessionDate;
+
+          const remainingSessions = updated.length - i - 1;
+
+          const maxDate = addDays(formData.endDate, -remainingSessions);
+
+          if (
+            !previousDate ||
+            updated[i].sessionDate <= previousDate ||
+            updated[i].sessionDate > maxDate
+          ) {
+            updated[i].sessionDate = "";
+          }
+        }
+      }
+
+      if (field === "startTime") {
+        const minimumEndTime = getMinimumEndTime(value);
+
+        if (
+          !minimumEndTime ||
+          (updated[index].endTime && updated[index].endTime < minimumEndTime)
+        ) {
+          updated[index].endTime = "";
+        }
+      }
+
+      return updated;
+    });
+  };
+
+  const getMinimumEndTime = (startTime) => {
+    if (!startTime) return "";
+
+    const [hours, minutes] = startTime.split(":").map(Number);
+
+    const totalMinutes = hours * 60 + minutes + 60;
+
+    if (totalMinutes >= 24 * 60) return "";
+
+    const newHours = Math.floor(totalMinutes / 60);
+    const newMinutes = totalMinutes % 60;
+
+    return (
+      `${String(newHours).padStart(2, "0")}:` +
+      `${String(newMinutes).padStart(2, "0")}`
+    );
+  };
+
+  const calculateDuration = (startTime, endTime) => {
+    if (!startTime || !endTime) return "";
+
+    const [startHours, startMinutes] = startTime.split(":").map(Number);
+
+    const [endHours, endMinutes] = endTime.split(":").map(Number);
+
+    const start = startHours * 60 + startMinutes;
+    const end = endHours * 60 + endMinutes;
+
+    const difference = end - start;
+
+    if (difference < 60) return "";
+
+    const hours = Math.floor(difference / 60);
+    const minutes = difference % 60;
+
+    return `${hours}h ${minutes}m`;
+  };
+
+  const handleFinalQuizTimeChange = (field, value) => {
+    setFinalQuizTimes((previous) => {
+      const updated = {
+        ...previous,
+        [field]: value,
+      };
+
+      if (field === "startTime") {
+        const minimumEndTime = getMinimumEndTime(value);
+
+        if (
+          !minimumEndTime ||
+          (updated.endTime && updated.endTime < minimumEndTime)
+        ) {
+          updated.endTime = "";
+        }
+      }
+
+      return updated;
+    });
+  };
+
+  const isScheduleValid = () => {
+    if (sessions.length !== Number(formData.numberOfSessions)) {
+      return false;
+    }
+
+    let previousDate = "";
+
+    for (let index = 0; index < sessions.length; index++) {
+      const session = sessions[index];
+
+      const { minDate, maxDate } = getSessionDateLimits(index);
+
+      if (!session.sessionDate || !session.startTime || !session.endTime) {
+        return false;
+      }
+
+      if (session.sessionDate < minDate || session.sessionDate > maxDate) {
+        return false;
+      }
+
+      if (previousDate && session.sessionDate <= previousDate) {
+        return false;
+      }
+
+      if (
+        !getMinimumEndTime(session.startTime) ||
+        session.endTime < getMinimumEndTime(session.startTime)
+      ) {
+        return false;
+      }
+
+      previousDate = session.sessionDate;
+    }
+
+    if (
+      !finalQuizTimes.startTime ||
+      !finalQuizTimes.endTime ||
+      !getMinimumEndTime(finalQuizTimes.startTime) ||
+      finalQuizTimes.endTime < getMinimumEndTime(finalQuizTimes.startTime)
+    ) {
+      return false;
+    }
+
+    return true;
+  };
+
   return (
     <div className="create-class-container">
       <h2>Create New Class</h2>
@@ -176,7 +478,7 @@ export default function CreateClass() {
           school yet.
         </p>
       ) : (
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={(e) => e.preventDefault()}>
           <div>
             <label htmlFor="className">Class Name</label>
             <input
@@ -301,9 +603,7 @@ export default function CreateClass() {
               type="date"
               id="endDate"
               name="endDate"
-              min={
-                formData.startDate ? getNextDate(formData.startDate) : undefined
-              }
+              min={minEndDate || undefined}
               value={formData.endDate}
               onChange={handleChange}
               required
@@ -311,23 +611,170 @@ export default function CreateClass() {
           </div>
           <div>
             <label htmlFor="finalQuizDate">Final Quiz Date</label>
-
             <input
               type="date"
               id="finalQuizDate"
               name="finalQuizDate"
-              min={formData.endDate || undefined}
+              min={minFinalQuizDate || undefined}
               value={formData.finalQuizDate}
               onChange={handleChange}
               required
             />
           </div>
-          <button type="submit" disabled={submitting}>
+          {/* <button type="submit" disabled={submitting}>
             {submitting ? "Submitting..." : "Create Class"}
+          </button> */}
+          <button
+            type="button"
+            onClick={handleAssignSessions}
+            disabled={!isClassFormValid()}
+          >
+            Assign Sessions
           </button>
 
           <button type="button" onClick={() => navigate("/profile")}>
             Cancel
+          </button>
+        </form>
+      )}
+      {showSessionForm && (
+        <form onSubmit={handleSubmit}>
+          <h2>Assign Sessions</h2>
+
+          <p>
+            Class: <strong>{formData.className}</strong>
+          </p>
+
+          <p>Number of sessions: {formData.numberOfSessions}</p>
+
+          <p>
+            Class period: {formData.startDate} - {formData.endDate}
+          </p>
+
+          <hr />
+
+          {sessions.map((session, index) => {
+            const { minDate, maxDate } = getSessionDateLimits(index);
+
+            return (
+              <div key={session.sessionNumber} className="session-row">
+                <h3>Session {session.sessionNumber}</h3>
+
+                <div>
+                  <label>Session Date</label>
+
+                  <input
+                    type="date"
+                    value={session.sessionDate}
+                    min={minDate || undefined}
+                    max={maxDate}
+                    disabled={index > 0 && !sessions[index - 1].sessionDate}
+                    onChange={(e) =>
+                      handleSessionChange(index, "sessionDate", e.target.value)
+                    }
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label>Start Time</label>
+
+                  <input
+                    type="time"
+                    value={session.startTime}
+                    onChange={(e) =>
+                      handleSessionChange(index, "startTime", e.target.value)
+                    }
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label>End Time</label>
+
+                  <input
+                    type="time"
+                    value={session.endTime}
+                    min={getMinimumEndTime(session.startTime)}
+                    disabled={!getMinimumEndTime(session.startTime)}
+                    onChange={(e) =>
+                      handleSessionChange(index, "endTime", e.target.value)
+                    }
+                    required
+                  />
+                </div>
+
+                <div>
+                  <strong>Duration:</strong>{" "}
+                  {calculateDuration(session.startTime, session.endTime) ||
+                    "Not assigned"}
+                </div>
+
+                <hr />
+              </div>
+            );
+          })}
+
+          {/* Final Quiz */}
+
+          <div className="final-quiz-row">
+            <h3>Final Quiz</h3>
+
+            <div>
+              <label>Final Quiz Date</label>
+
+              <input type="date" value={formData.finalQuizDate} readOnly />
+            </div>
+
+            <div>
+              <label>Start Time</label>
+
+              <input
+                type="time"
+                value={finalQuizTimes.startTime}
+                onChange={(e) =>
+                  handleFinalQuizTimeChange("startTime", e.target.value)
+                }
+                required
+              />
+            </div>
+
+            <div>
+              <label>End Time</label>
+
+              <input
+                type="time"
+                value={finalQuizTimes.endTime}
+                min={getMinimumEndTime(finalQuizTimes.startTime)}
+                disabled={!getMinimumEndTime(finalQuizTimes.startTime)}
+                onChange={(e) =>
+                  handleFinalQuizTimeChange("endTime", e.target.value)
+                }
+                required
+              />
+            </div>
+
+            <div>
+              <strong>Duration:</strong>{" "}
+              {calculateDuration(
+                finalQuizTimes.startTime,
+                finalQuizTimes.endTime,
+              ) || "Not assigned"}
+            </div>
+          </div>
+
+          <hr />
+
+          <button type="submit" disabled={!isScheduleValid() || submitting}>
+            {submitting ? "Creating Class..." : "Create Class"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowSessionForm(false)}
+            disabled={submitting}
+          >
+            Back to Class Information
           </button>
         </form>
       )}
