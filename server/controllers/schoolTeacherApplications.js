@@ -483,3 +483,42 @@ module.exports.getAllApprovedClasses = async (req, res) => {
     totalPages: Math.ceil(totalClasses / pageSize),
   });
 };
+
+module.exports.deleteClass = async (req, res) => {
+  try {
+    const principalId = req.session.user_id;
+    const classId = Number(req.params.classId);
+
+    if (!Number.isSafeInteger(classId) || classId <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid class ID.",
+      });
+    }
+
+    const deletedClass = await SchoolTeacherApplications.deleteClass(
+      principalId,
+      classId,
+    );
+
+    if (!deletedClass) {
+      return res.status(404).json({
+        success: false,
+        message: "Class not found or you do not have permission to delete it.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Class "${deletedClass.class_name}" has been deleted successfully.`,
+      classId: deletedClass.class_id,
+    });
+  } catch (error) {
+    console.error("deleteClass:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Could not delete the class.",
+    });
+  }
+};

@@ -7,6 +7,10 @@ export default function AllClasses() {
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [selectedClass, setSelectedClass] = useState(null);
+  const [deletingClassId, setDeletingClassId] = useState(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     const fetchClasses = async () => {
@@ -40,12 +44,49 @@ export default function AllClasses() {
     };
 
     fetchClasses();
-  }, [currentPage]);
+  }, [currentPage, refreshKey]);
+
+  const handleDeleteClass = async () => {
+    if (!selectedClass) return;
+
+    const classId = selectedClass.class_id;
+
+    setDeletingClassId(classId);
+    setDeleteError("");
+
+    try {
+      const response = await fetch(`/principal/classes/${classId}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Could not delete the class.");
+      }
+
+      // Close the confirmation modal.
+      setSelectedClass(null);
+
+      // If the deleted class was the only item on this page,
+      // go back one page (unless we're already on page 1).
+      if (classes.length === 1 && currentPage > 1) {
+        setCurrentPage((previous) => previous - 1);
+      } else {
+        // Reload the current page.
+        setRefreshKey((previous) => previous + 1);
+      }
+    } catch (error) {
+      setDeleteError(error.message || "Something went wrong.");
+    } finally {
+      setDeletingClassId(null);
+    }
+  };
 
   const formatDate = (dateValue) => {
     if (!dateValue) return "—";
 
-    // Avoid displaying the previous day due to timezone conversion.
     const datePart = String(dateValue).split("T")[0];
     const [year, month, day] = datePart.split("-");
 
@@ -54,6 +95,27 @@ export default function AllClasses() {
       Number(month) - 1,
       Number(day),
     ).toLocaleDateString();
+  };
+
+  const formatTime = (timeValue) => {
+    if (!timeValue) return "—";
+
+    // SQL TIME values may arrive with seconds or a date prefix.
+    const timePart = String(timeValue).split("T").pop().slice(0, 5);
+
+    const [hours, minutes] = timePart.split(":");
+
+    if (hours === undefined || minutes === undefined) {
+      return "—";
+    }
+
+    const date = new Date();
+    date.setHours(Number(hours), Number(minutes), 0, 0);
+
+    return date.toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
   };
 
   if (loading) {
@@ -67,6 +129,49 @@ export default function AllClasses() {
   return (
     <div className="all-classes-container">
       <h2>All Approved Classes</h2>
+
+      {selectedClass && (
+        <div className="delete-modal-overlay">
+          <div
+            className="delete-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-modal-title"
+          >
+            <h3 id="delete-modal-title">Confirm Deletion</h3>
+
+            <p>
+              Are you sure you want to delete class{" "}
+              <strong>{selectedClass.class_name}</strong>?
+            </p>
+
+            {deleteError && <p className="delete-modal-error">{deleteError}</p>}
+
+            <div className="delete-modal-actions">
+              <button
+                className="confirm-delete-button"
+                onClick={handleDeleteClass}
+                disabled={deletingClassId !== null}
+              >
+                {deletingClassId !== null ? "Deleting..." : "Yes"}
+              </button>
+
+              <button
+                className="cancel-delete-button"
+                onClick={() => {
+                  if (deletingClassId === null) {
+                    setSelectedClass(null);
+                    setDeleteError("");
+                  }
+                }}
+                disabled={deletingClassId !== null}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {classes.length === 0 ? (
         <p className="all-classes-message">
@@ -85,6 +190,10 @@ export default function AllClasses() {
                   <th>End Date</th>
                   <th>Quiz Date</th>
                   <th>Capacity</th>
+                  <th>Number of Sessions</th>
+                  <th>Quiz Start Time</th>
+                  <th>Quiz End Time</th>
+                  <th>Action</th>
                 </tr>
               </thead>
 
@@ -98,6 +207,35 @@ export default function AllClasses() {
                     <td>{formatDate(classItem.end_date)}</td>
                     <td>{formatDate(classItem.quiz_date)}</td>
                     <td>{classItem.capacity}</td>
+                    <td>{classItem.number_of_sessions}</td>
+                    <td>{formatTime(classItem.final_quiz_start_time)}</td>
+                    <td>{formatTime(classItem.final_quiz_end_time)}</td>
+                    <td>
+                      <div className="all-classes-actions">
+                        <button
+                          className="edit-class-button"
+                          disabled={
+                            new Date().toISOString().slice(0, 10) >
+                            String(classItem.start_date).split("T")[0]
+                          }
+                          onClick={() => {
+                            // We'll implement this in the Edit feature.
+                          }}
+                        >
+                          Edit
+                        </button>
+
+                        <button
+                          className="delete-class-button"
+                          onClick={() => {
+                            setDeleteError("");
+                            setSelectedClass(classItem);
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

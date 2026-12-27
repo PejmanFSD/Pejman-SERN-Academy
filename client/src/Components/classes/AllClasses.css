@@ -1,4 +1,3 @@
-
 .all-classes-container {
   width: 100%;
   margin: 20px auto;
@@ -72,4 +71,122 @@
   color: red;
   text-align: center;
   margin: 25px 0;
+}
+/* Action buttons */
+
+.all-classes-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+
+.edit-class-button,
+.delete-class-button {
+  padding: 7px 12px;
+  border: none;
+  border-radius: 5px;
+  color: white;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.edit-class-button {
+  background-color: #007bff;
+}
+
+.edit-class-button:hover:not(:disabled) {
+  background-color: #0056b3;
+}
+
+.edit-class-button:disabled {
+  background-color: #cccccc;
+  cursor: not-allowed;
+}
+
+.delete-class-button {
+  background-color: #dc3545;
+}
+
+.delete-class-button:hover {
+  background-color: #bd2130;
+}
+
+/* Delete confirmation modal */
+
+.delete-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.55);
+
+  display: flex;
+  justify-content: center;
+  align-items: center;
+
+  z-index: 1000;
+  padding: 20px;
+}
+
+.delete-modal {
+  width: 100%;
+  max-width: 430px;
+  background-color: white;
+  border-radius: 10px;
+  padding: 25px;
+
+  text-align: center;
+  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.25);
+}
+
+.delete-modal h3 {
+  margin-top: 0;
+  margin-bottom: 18px;
+}
+
+.delete-modal p {
+  line-height: 1.6;
+}
+
+.delete-modal-actions {
+  display: flex;
+  justify-content: center;
+  gap: 15px;
+  margin-top: 25px;
+}
+
+.confirm-delete-button,
+.cancel-delete-button {
+  min-width: 90px;
+  padding: 9px 18px;
+  border: none;
+  border-radius: 5px;
+  color: white;
+  cursor: pointer;
+}
+
+.confirm-delete-button {
+  background-color: #dc3545;
+}
+
+.confirm-delete-button:hover:not(:disabled) {
+  background-color: #bd2130;
+}
+
+.cancel-delete-button {
+  background-color: #6c757d;
+}
+
+.cancel-delete-button:hover:not(:disabled) {
+  background-color: #545b62;
+}
+
+.confirm-delete-button:disabled,
+.cancel-delete-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.delete-modal-error {
+  color: red;
+  font-size: 14px;
 }

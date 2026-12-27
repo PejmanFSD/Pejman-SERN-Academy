@@ -64,11 +64,6 @@ export default function Profile({
       {currentUser?.role === "Teacher" && (
         <button onClick={() => navigate("/teacher/classes")}>My Classes</button>
       )}
-      {currentUser?.role === "Teacher" && (
-        <button onClick={() => navigate("/teacher/classes/create")}>
-          Create New Class
-        </button>
-      )}
       {currentUser &&
         !isLoggingOut &&
         !isDeleting &&

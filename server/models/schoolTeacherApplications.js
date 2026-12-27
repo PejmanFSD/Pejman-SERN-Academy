@@ -376,8 +376,7 @@ module.exports.getPendingNewClasses = async (
     .request()
     .input("principalId", sql.Int, principalId)
     .input("offset", sql.Int, (page - 1) * pageSize)
-    .input("pageSize", sql.Int, pageSize)
-    .query(`
+    .input("pageSize", sql.Int, pageSize).query(`
       SELECT
         cl.class_id,
         cl.class_name,
@@ -429,8 +428,7 @@ module.exports.approveClass = async (classId, principalId) => {
   return pool
     .request()
     .input("classId", sql.Int, classId)
-    .input("principalId", sql.Int, principalId)
-    .query(`
+    .input("principalId", sql.Int, principalId).query(`
       UPDATE cl
       SET
         status = 'Approved',
@@ -450,19 +448,14 @@ module.exports.approveClass = async (classId, principalId) => {
     `);
 };
 // 11. DENY A NEW CLASS
-module.exports.denyClass = async (
-  classId,
-  principalId,
-  denialReason,
-) => {
+module.exports.denyClass = async (classId, principalId, denialReason) => {
   const pool = await connectDB();
 
   return pool
     .request()
     .input("classId", sql.Int, classId)
     .input("principalId", sql.Int, principalId)
-    .input("denialReason", sql.NVarChar(1000), denialReason)
-    .query(`
+    .input("denialReason", sql.NVarChar(1000), denialReason).query(`
       UPDATE cl
       SET
         status = 'Denied',
@@ -484,15 +477,15 @@ module.exports.denyClass = async (
 module.exports.getPendingClassReconsiderations = async (
   principalId,
   page,
-  pageSize = 3
+  pageSize = 3,
 ) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("principalId", sql.Int, principalId)
     .input("offset", sql.Int, (page - 1) * pageSize)
-    .input("pageSize", sql.Int, pageSize)
-    .query(`
+    .input("pageSize", sql.Int, pageSize).query(`
       SELECT
         cl.class_id,
         cl.class_name,
@@ -554,16 +547,13 @@ module.exports.getPendingClassReconsiderations = async (
     `);
 };
 
-module.exports.approveClassReconsideration = async (
-  classId,
-  principalId
-) => {
+module.exports.approveClassReconsideration = async (classId, principalId) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("classId", sql.Int, classId)
-    .input("principalId", sql.Int, principalId)
-    .query(`
+    .input("principalId", sql.Int, principalId).query(`
       UPDATE cl
       SET
         status = 'Approved',
@@ -585,15 +575,15 @@ module.exports.approveClassReconsideration = async (
 module.exports.denyClassReconsideration = async (
   classId,
   principalId,
-  denialReason
+  denialReason,
 ) => {
   const pool = await connectDB();
 
-  return pool.request()
+  return pool
+    .request()
     .input("classId", sql.Int, classId)
     .input("principalId", sql.Int, principalId)
-    .input("denialReason", sql.NVarChar(1000), denialReason)
-    .query(`
+    .input("denialReason", sql.NVarChar(1000), denialReason).query(`
       UPDATE cl
       SET
         status = 'Denied',
@@ -624,8 +614,7 @@ module.exports.getAllApprovedClasses = async (
     .request()
     .input("principalId", sql.Int, principalId)
     .input("offset", sql.Int, (page - 1) * pageSize)
-    .input("pageSize", sql.Int, pageSize)
-    .query(`
+    .input("pageSize", sql.Int, pageSize).query(`
       SELECT
         cl.class_id,
         cl.class_name,
@@ -634,7 +623,10 @@ module.exports.getAllApprovedClasses = async (
         cl.start_date,
         cl.end_date,
         quiz.final_quiz_date AS quiz_date,
-        cl.capacity
+        cl.capacity,
+        cl.number_of_sessions,
+        quiz.final_quiz_start_time,
+        quiz.final_quiz_end_time
 
       FROM dbo.Classes AS cl
 
@@ -649,7 +641,9 @@ module.exports.getAllApprovedClasses = async (
 
       OUTER APPLY (
         SELECT TOP 1
-          cs.final_quiz_date
+          cs.final_quiz_date,
+          cs.final_quiz_start_time,
+          cs.final_quiz_end_time
         FROM dbo.ClassSessions AS cs
         WHERE cs.class_id = cl.class_id
           AND cs.final_quiz_date IS NOT NULL
@@ -680,4 +674,82 @@ module.exports.getAllApprovedClasses = async (
         s.principal_id = @principalId
         AND cl.status = 'Approved';
     `);
+};
+
+module.exports.deleteClass = async (principalId, classId) => {
+  const pool = await connectDB();
+
+  const transaction = new sql.Transaction(pool);
+
+  try {
+    // 1. Begin transaction.
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+
+    // 2. Verify that this class belongs to a school
+    //    owned by the logged-in principal.
+    const classResult = await new sql.Request(transaction)
+      .input("principalId", sql.Int, principalId)
+      .input("classId", sql.Int, classId).query(`
+        SELECT
+          cl.class_id,
+          cl.class_name
+        FROM dbo.Classes AS cl
+
+        INNER JOIN dbo.Schools AS s
+          ON s.id = cl.school_id
+
+        WHERE
+          cl.class_id = @classId
+          AND s.principal_id = @principalId
+          AND cl.status = 'Approved';
+
+      `);
+
+    // 3. Stop if the class does not exist
+    //    or does not belong to this principal.
+    if (classResult.recordset.length === 0) {
+      await transaction.rollback();
+      return null;
+    }
+
+    const classToDelete = classResult.recordset[0];
+
+    // 4. Delete all sessions belonging to the class.
+    await new sql.Request(transaction).input("classId", sql.Int, classId)
+      .query(`
+        DELETE FROM dbo.ClassSessions
+        WHERE class_id = @classId;
+      `);
+
+    // 5. Delete the class.
+    const deleteResult = await new sql.Request(transaction).input(
+      "classId",
+      sql.Int,
+      classId,
+    ).query(`
+        DELETE FROM dbo.Classes
+        OUTPUT
+          DELETED.class_id,
+          DELETED.class_name
+        WHERE class_id = @classId;
+      `);
+
+    if (deleteResult.recordset.length === 0) {
+      throw new Error("The class could not be deleted.");
+    }
+
+    // 6. Commit the transaction.
+    await transaction.commit();
+
+    return classToDelete;
+  } catch (error) {
+    // 7. Roll back everything if something fails.
+    try {
+      await transaction.rollback();
+    } catch (rollbackError) {
+      console.error("Delete class rollback error:", rollbackError);
+    }
+
+    throw error;
+  }
 };
