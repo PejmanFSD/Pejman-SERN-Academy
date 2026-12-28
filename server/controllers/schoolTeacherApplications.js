@@ -522,3 +522,325 @@ module.exports.deleteClass = async (req, res) => {
     });
   }
 };
+
+module.exports.getClassForEdit = async (req, res) => {
+  const principalId = req.session.user_id;
+  const classId = Number(req.params.classId);
+
+  if (!Number.isSafeInteger(classId) || classId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid class ID.",
+    });
+  }
+
+  const classData = await SchoolTeacherApplications.getClassForEdit(
+    principalId,
+    classId,
+  );
+
+  if (!classData) {
+    return res.status(404).json({
+      success: false,
+      message: "Class not found or you do not have permission to edit it.",
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    class: classData,
+  });
+};
+
+module.exports.updateClass = async (req, res) => {
+  try {
+    const principalId = req.session.user_id;
+    const classId = Number(req.params.classId);
+
+    if (!isPositiveInteger(classId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid class ID.",
+      });
+    }
+
+    const {
+      className,
+      teacherId,
+      subjectId,
+      capacity,
+      numberOfSessions,
+      startDate,
+      endDate,
+      finalQuizDate,
+      sessions,
+      finalQuizTimes,
+    } = req.body;
+
+    // 1. Validate class name.
+
+    if (
+      typeof className !== "string" ||
+      !className.trim() ||
+      className.trim().length > 200
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid class name (maximum 200 characters).",
+      });
+    }
+
+    if (!isPositiveInteger(capacity)) {
+      return res.status(400).json({
+        error: "Capacity must be a positive integer.",
+      });
+    }
+
+    // 2. Validate teacher, subject, and session count.
+
+    const selectedTeacherId = Number(teacherId);
+    const selectedSubjectId = Number(subjectId);
+    const sessionCount = Number(numberOfSessions);
+
+    if (
+      !isPositiveInteger(selectedTeacherId) ||
+      !isPositiveInteger(selectedSubjectId) ||
+      !isPositiveInteger(sessionCount)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Teacher, subject, and number of sessions must be valid positive integers.",
+      });
+    }
+
+    // 3. Validate date formats.
+
+    if (
+      !isValidDate(startDate) ||
+      !isValidDate(endDate) ||
+      !isValidDate(finalQuizDate)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide valid class dates.",
+      });
+    }
+
+    const todayString = getTodayInMontreal();
+
+    // 4. The new class start date must be after today.
+
+    if (startDate <= todayString) {
+      return res.status(400).json({
+        success: false,
+        message: "The class start date must be after today.",
+      });
+    }
+
+    // 5. Validate the class end date.
+
+    const minimumEndDate = addDays(startDate, sessionCount);
+
+    if (endDate < minimumEndDate) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The class end date must be at least the start date plus the number of sessions.",
+      });
+    }
+
+    // 6. Validate the final quiz date.
+
+    const minimumQuizDate = addDays(endDate, 1);
+
+    if (finalQuizDate < minimumQuizDate) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The final quiz date must be at least one day after the class end date.",
+      });
+    }
+
+    // 7. Validate the sessions array.
+
+    if (!Array.isArray(sessions) || sessions.length !== sessionCount) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The number of submitted sessions must match the number of class sessions.",
+      });
+    }
+
+    let previousSessionDate = "";
+
+    for (let index = 0; index < sessions.length; index++) {
+      const session = sessions[index];
+
+      if (!session || Number(session.sessionNumber) !== index + 1) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid session number at row ${index + 1}.`,
+        });
+      }
+
+      if (!isValidDate(session.sessionDate)) {
+        return res.status(400).json({
+          success: false,
+          message: `Please provide a valid date for Session ${index + 1}.`,
+        });
+      }
+
+      if (session.sessionDate < startDate || session.sessionDate > endDate) {
+        return res.status(400).json({
+          success: false,
+          message: `Session ${index + 1} must be between the class start and end dates.`,
+        });
+      }
+
+      if (previousSessionDate && session.sessionDate <= previousSessionDate) {
+        return res.status(400).json({
+          success: false,
+          message: `Session ${index + 1} must be at least one day after the previous session.`,
+        });
+      }
+
+      if (!hasMinimumDuration(session.startTime, session.endTime)) {
+        return res.status(400).json({
+          success: false,
+          message: `Session ${index + 1} must have an end time at least one hour after its start time.`,
+        });
+      }
+
+      previousSessionDate = session.sessionDate;
+    }
+
+    // 8. Validate final quiz times.
+
+    if (
+      !finalQuizTimes ||
+      !hasMinimumDuration(finalQuizTimes.startTime, finalQuizTimes.endTime)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "The final quiz must have an end time at least one hour after its start time.",
+      });
+    }
+
+    // 9. Update the class and its sessions.
+
+    const updatedClass = await SchoolTeacherApplications.updateClass(
+      principalId,
+      classId,
+      {
+        className: className.trim(),
+        teacherId: selectedTeacherId,
+        subjectId: selectedSubjectId,
+        capacity,
+        numberOfSessions: sessionCount,
+        startDate,
+        endDate,
+        finalQuizDate,
+        sessions,
+        finalQuizTimes,
+      },
+      todayString,
+    );
+
+    if (!updatedClass) {
+      return res.status(404).json({
+        success: false,
+        message: "Class not found or you do not have permission to edit it.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Class updated successfully.",
+      class: updatedClass,
+    });
+  } catch (error) {
+    console.error("updateClass:", error);
+
+    if (error.code === "CLASS_ALREADY_STARTED") {
+      return res.status(409).json({
+        success: false,
+        message: "This class has already started and can no longer be edited.",
+      });
+    }
+
+    if (error.code === "INELIGIBLE_TEACHER_OR_SUBJECT") {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    if (error.number === 2601 || error.number === 2627) {
+      return res.status(409).json({
+        success: false,
+        message: "A class with this name already exists in this school.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Could not update the class.",
+    });
+  }
+};
+
+const isPositiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
+
+const isValidDate = (value) => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+};
+
+const addDays = (dateString, days) => {
+  const date = new Date(`${dateString}T00:00:00.000Z`);
+
+  date.setUTCDate(date.getUTCDate() + days);
+
+  return date.toISOString().slice(0, 10);
+};
+
+const isValidTime = (time) =>
+  typeof time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+
+const hasMinimumDuration = (startTime, endTime) => {
+  if (!isValidTime(startTime) || !isValidTime(endTime)) {
+    return false;
+  }
+
+  const [startHours, startMinutes] = startTime.split(":").map(Number);
+  const [endHours, endMinutes] = endTime.split(":").map(Number);
+
+  const start = startHours * 60 + startMinutes;
+  const end = endHours * 60 + endMinutes;
+
+  return end - start >= 60;
+};
+
+const getTodayInMontreal = () => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Toronto",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const values = Object.fromEntries(
+    parts.map(({ type, value }) => [type, value]),
+  );
+
+  return `${values.year}-${values.month}-${values.day}`;
+};

@@ -21,6 +21,7 @@ import MyClasses from "./Components/classes/MyClasses";
 import AllClasses from "./Components/classes/AllClasses";
 import ClassReconsiderations from "./Components/classes/ClassReconsiderations";
 import ClassDetails from "./Components/classes/ClassDetails";
+import EditClass from "./Components/principals/EditClass";
 import FinalQuiz from "./Components/classes/FinalQuiz";
 
 // import AboutAcademy from "./Components/AboutAcademy";
@@ -221,6 +222,18 @@ export default function App() {
                 allowedRoles={["Principal"]}
               >
                 <AllClasses />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/principal/classes/:classId/edit"
+            element={
+              <ProtectedRoute
+                currentUser={currentUser}
+                isAuthChecked={isAuthChecked}
+                allowedRoles={["Principal"]}
+              >
+                <EditClass />
               </ProtectedRoute>
             }
           />

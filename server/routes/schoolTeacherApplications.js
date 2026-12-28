@@ -98,6 +98,18 @@ router.get(
   catchAsync(controller.getAllApprovedClasses),
 );
 
+router.get(
+  "/principal/classes/:classId/edit",
+  requireRole("Principal"),
+  catchAsync(controller.getClassForEdit)
+);
+
+router.put(
+  "/principal/classes/:classId",
+  requireRole("Principal"),
+  catchAsync(controller.updateClass)
+);
+
 router.delete(
   "/principal/classes/:classId",
   requireRole("Principal"),

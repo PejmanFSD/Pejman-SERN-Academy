@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./AllClasses.css";
 
 export default function AllClasses() {
@@ -11,6 +12,8 @@ export default function AllClasses() {
   const [deletingClassId, setDeletingClassId] = useState(null);
   const [deleteError, setDeleteError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+
+  const navigate = useNavigate();
 
   useEffect(() => {
     const fetchClasses = async () => {
@@ -82,6 +85,22 @@ export default function AllClasses() {
     } finally {
       setDeletingClassId(null);
     }
+  };
+
+  const hasClassStarted = (startDate) => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    // Treat the database date as a local calendar date.
+    const [year, month, day] = String(startDate)
+      .split("T")[0]
+      .split("-")
+      .map(Number);
+
+    const classStartDate = new Date(year, month - 1, day);
+    classStartDate.setHours(0, 0, 0, 0);
+
+    return today >= classStartDate;
   };
 
   const formatDate = (dateValue) => {
@@ -213,14 +232,13 @@ export default function AllClasses() {
                     <td>
                       <div className="all-classes-actions">
                         <button
-                          className="edit-class-button"
-                          disabled={
-                            new Date().toISOString().slice(0, 10) >
-                            String(classItem.start_date).split("T")[0]
+                          className="edit-btn"
+                          disabled={hasClassStarted(classItem.start_date)}
+                          onClick={() =>
+                            navigate(
+                              `/principal/classes/${classItem.class_id}/edit`,
+                            )
                           }
-                          onClick={() => {
-                            // We'll implement this in the Edit feature.
-                          }}
                         >
                           Edit
                         </button>

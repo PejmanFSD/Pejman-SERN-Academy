@@ -753,3 +753,324 @@ module.exports.deleteClass = async (principalId, classId) => {
     throw error;
   }
 };
+
+module.exports.getClassForEdit = async (principalId, classId) => {
+  const pool = await connectDB();
+
+  const result = await pool
+    .request()
+    .input("principalId", sql.Int, principalId)
+    .input("classId", sql.Int, classId).query(`
+      -- Retrieve the class information.
+      SELECT
+        cl.class_id,
+        cl.school_id,
+        cl.class_name,
+        cl.teacher_id,
+        cl.subject_id,
+        cl.capacity,
+        cl.number_of_sessions,
+        CONVERT(VARCHAR(10), cl.start_date, 23) AS start_date,
+        CONVERT(VARCHAR(10), cl.end_date, 23) AS end_date
+
+      FROM dbo.Classes AS cl
+
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+
+      WHERE
+        cl.class_id = @classId
+        AND s.principal_id = @principalId
+        AND cl.status = 'Approved';
+
+
+      -- Retrieve all sessions, including final quiz information.
+      SELECT
+        cs.session_id,
+        cs.session_number,
+        CONVERT(VARCHAR(10), cs.session_date, 23) AS session_date,
+        CONVERT(VARCHAR(5), cs.start_time, 108) AS start_time,
+        CONVERT(VARCHAR(5), cs.end_time, 108) AS end_time,
+        CONVERT(VARCHAR(10), cs.final_quiz_date, 23) AS final_quiz_date,
+        CONVERT(VARCHAR(5), cs.final_quiz_start_time, 108)
+          AS final_quiz_start_time,
+        CONVERT(VARCHAR(5), cs.final_quiz_end_time, 108)
+          AS final_quiz_end_time
+
+      FROM dbo.ClassSessions AS cs
+
+      INNER JOIN dbo.Classes AS cl
+        ON cl.class_id = cs.class_id
+
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+
+      WHERE
+        cl.class_id = @classId
+        AND s.principal_id = @principalId
+        AND cl.status = 'Approved'
+
+      ORDER BY cs.session_number, cs.session_id;
+    `);
+
+  if (result.recordsets[0].length === 0) {
+    return null;
+  }
+
+  return {
+    ...result.recordsets[0][0],
+    sessions: result.recordsets[1],
+  };
+};
+
+module.exports.updateClass = async (
+  principalId,
+  classId,
+  {
+    className,
+    teacherId,
+    subjectId,
+    capacity,
+    numberOfSessions,
+    startDate,
+    endDate,
+    finalQuizDate,
+    sessions,
+    finalQuizTimes,
+  },
+  todayString,
+) => {
+  const pool = await connectDB();
+  const transaction = new sql.Transaction(pool);
+
+  try {
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+
+    // 1. Retrieve and lock the class.
+    // Verify that it belongs to this Principal.
+
+    const classResult = await new sql.Request(transaction)
+      .input("principalId", sql.Int, principalId)
+      .input("classId", sql.Int, classId).query(`
+        SELECT
+          cl.class_id,
+          cl.school_id,
+          CONVERT(VARCHAR(10), cl.start_date, 23) AS start_date
+        FROM dbo.Classes cl WITH (UPDLOCK, HOLDLOCK)
+        INNER JOIN dbo.Schools s
+          ON s.id = cl.school_id
+        WHERE
+          cl.class_id = @classId
+          AND s.principal_id = @principalId
+          AND cl.status = 'Approved';
+      `);
+
+    if (classResult.recordset.length === 0) {
+      await transaction.rollback();
+      return null;
+    }
+
+    const existingClass = classResult.recordset[0];
+
+    // 2. Prevent editing a class that has already started.
+    if (existingClass.start_date <= todayString) {
+      const error = new Error("CLASS_ALREADY_STARTED");
+      error.code = "CLASS_ALREADY_STARTED";
+      throw error;
+    }
+
+    // 3. Verify the selected teacher and subject.
+
+    const eligibility = await new sql.Request(transaction)
+      .input("principalId", sql.Int, principalId)
+      .input("schoolId", sql.Int, existingClass.school_id)
+      .input("teacherId", sql.Int, teacherId)
+      .input("subjectId", sql.Int, subjectId).query(`
+        SELECT s.id AS school_id
+        FROM dbo.Schools s
+
+        INNER JOIN dbo.SchoolTeacherApplications sta
+          ON sta.school_id = s.id
+          AND sta.teacher_id = @teacherId
+          AND sta.status = 'Approved'
+
+        INNER JOIN dbo.SchoolSubjects ss
+          ON ss.school_id = s.id
+          AND ss.subject_id = @subjectId
+
+        INNER JOIN dbo.TeacherExpertise te
+          ON te.teacher_id = @teacherId
+          AND te.subject_id = @subjectId
+
+        WHERE
+          s.id = @schoolId
+          AND s.principal_id = @principalId;
+      `);
+
+    if (eligibility.recordset.length === 0) {
+      const error = new Error(
+        "The selected teacher or subject is not eligible for this school.",
+      );
+      error.code = "INELIGIBLE_TEACHER_OR_SUBJECT";
+      throw error;
+    }
+
+    // 4. Update the class information.
+
+    await new sql.Request(transaction)
+      .input("classId", sql.Int, classId)
+      .input("className", sql.NVarChar(200), className)
+      .input("capacity", sql.Int, capacity)
+      .input("teacherId", sql.Int, teacherId)
+      .input("subjectId", sql.Int, subjectId)
+      .input("numberOfSessions", sql.Int, numberOfSessions)
+      .input("startDate", sql.Date, startDate)
+      .input("endDate", sql.Date, endDate).query(`
+        UPDATE dbo.Classes
+        SET
+          class_name = @className,
+          capacity = @capacity,
+          teacher_id = @teacherId,
+          subject_id = @subjectId,
+          number_of_sessions = @numberOfSessions,
+          start_date = @startDate,
+          end_date = @endDate
+        WHERE class_id = @classId;
+      `);
+
+    // 5. Retrieve existing sessions.
+
+    const existingSessionsResult = await new sql.Request(transaction).input(
+      "classId",
+      sql.Int,
+      classId,
+    ).query(`
+        SELECT session_id, session_number
+        FROM dbo.ClassSessions WITH (UPDLOCK, HOLDLOCK)
+        WHERE class_id = @classId;
+      `);
+
+    const existingSessions = existingSessionsResult.recordset;
+
+    // 6. Delete sessions that are no longer needed.
+
+    await new sql.Request(transaction)
+      .input("classId", sql.Int, classId)
+      .input("numberOfSessions", sql.Int, numberOfSessions).query(`
+        DELETE FROM dbo.ClassSessions
+        WHERE
+          class_id = @classId
+          AND session_number > @numberOfSessions;
+      `);
+
+    // 7. Update existing sessions or insert new sessions.
+
+    for (const session of sessions) {
+      const isLastSession = session.sessionNumber === numberOfSessions;
+
+      const existingSession = existingSessions.find(
+        (item) => item.session_number === session.sessionNumber,
+      );
+
+      const request = new sql.Request(transaction);
+
+      request
+        .input("classId", sql.Int, classId)
+        .input("sessionNumber", sql.Int, session.sessionNumber)
+        .input("sessionDate", sql.Date, session.sessionDate)
+        .input("startTime", sql.VarChar(5), session.startTime)
+        .input("endTime", sql.VarChar(5), session.endTime)
+        .input("finalQuizDate", sql.Date, isLastSession ? finalQuizDate : null)
+        .input(
+          "finalQuizStartTime",
+          sql.VarChar(5),
+          isLastSession ? finalQuizTimes.startTime : null,
+        )
+        .input(
+          "finalQuizEndTime",
+          sql.VarChar(5),
+          isLastSession ? finalQuizTimes.endTime : null,
+        );
+
+      if (existingSession) {
+        // Update an existing session without changing its session_id.
+
+        await request.input("sessionId", sql.Int, existingSession.session_id)
+          .query(`
+            UPDATE dbo.ClassSessions
+            SET
+              session_number = @sessionNumber,
+              session_date = @sessionDate,
+              start_time = CONVERT(TIME(0), @startTime),
+              end_time = CONVERT(TIME(0), @endTime),
+              final_quiz_date = @finalQuizDate,
+              final_quiz_start_time =
+                CASE
+                  WHEN @finalQuizDate IS NOT NULL
+                  THEN CONVERT(TIME(0), @finalQuizStartTime)
+                  ELSE NULL
+                END,
+              final_quiz_end_time =
+                CASE
+                  WHEN @finalQuizDate IS NOT NULL
+                  THEN CONVERT(TIME(0), @finalQuizEndTime)
+                  ELSE NULL
+                END
+            WHERE
+              class_id = @classId
+              AND session_id = @sessionId;
+          `);
+      } else {
+        // Insert a new session.
+
+        await request.query(`
+          INSERT INTO dbo.ClassSessions (
+            class_id,
+            session_number,
+            session_date,
+            start_time,
+            end_time,
+            final_quiz_date,
+            final_quiz_start_time,
+            final_quiz_end_time
+          )
+          VALUES (
+            @classId,
+            @sessionNumber,
+            @sessionDate,
+            CONVERT(TIME(0), @startTime),
+            CONVERT(TIME(0), @endTime),
+            @finalQuizDate,
+            CASE
+              WHEN @finalQuizDate IS NOT NULL
+              THEN CONVERT(TIME(0), @finalQuizStartTime)
+              ELSE NULL
+            END,
+            CASE
+              WHEN @finalQuizDate IS NOT NULL
+              THEN CONVERT(TIME(0), @finalQuizEndTime)
+              ELSE NULL
+            END
+          );
+        `);
+      }
+    }
+
+    // 8. Commit the transaction.
+
+    await transaction.commit();
+
+    return {
+      classId,
+      className,
+    };
+  } catch (error) {
+    try {
+      await transaction.rollback();
+    } catch (rollbackError) {
+      console.error("Transaction rollback error:", rollbackError);
+    }
+
+    throw error;
+  }
+};
