@@ -571,7 +571,12 @@ export default function EditClass() {
 
         sessions: sessions.map((session, index) => ({
           sessionNumber: index + 1,
-          sessionDate: session.sessionDate,
+          sessionDate:
+            index === 0
+              ? formData.startDate
+              : index === sessions.length - 1
+                ? formData.endDate
+                : session.sessionDate,
           startTime: session.startTime,
           endTime: session.endTime,
         })),
@@ -613,6 +618,29 @@ export default function EditClass() {
     }
   };
 
+  useEffect(() => {
+    setSessions((prevSessions) => {
+      if (prevSessions.length === 0) return prevSessions;
+
+      const updatedSessions = [...prevSessions];
+
+      // First session date always matches Start Date
+      updatedSessions[0] = {
+        ...updatedSessions[0],
+        sessionDate: formData.startDate,
+      };
+
+      // Last session date always matches End Date
+      const lastIndex = updatedSessions.length - 1;
+
+      updatedSessions[lastIndex] = {
+        ...updatedSessions[lastIndex],
+        sessionDate: formData.endDate,
+      };
+
+      return updatedSessions;
+    });
+  }, [formData.startDate, formData.endDate]);
   // --------------------------------------------------
   // Render
   // --------------------------------------------------
@@ -807,20 +835,6 @@ export default function EditClass() {
           {/* Session schedule - always visible  */}
           {/* ---------------------------------- */}
 
-          <h2>Update Session Schedule</h2>
-
-          <p>
-            Class: <strong>{formData.className}</strong>
-          </p>
-
-          <p>Number of sessions: {formData.numberOfSessions}</p>
-
-          <p>
-            Class period: {formData.startDate} - {formData.endDate}
-          </p>
-
-          <hr />
-
           {sessions.map((session, index) => {
             const { minDate, maxDate } = getSessionDateLimits(index);
 
@@ -832,12 +846,20 @@ export default function EditClass() {
                   <label>Session Date</label>
                   <input
                     type="date"
-                    value={session.sessionDate}
+                    value={
+                      index === 0
+                        ? formData.startDate
+                        : index === sessions.length - 1
+                          ? formData.endDate
+                          : session.sessionDate
+                    }
                     min={minDate || undefined}
                     max={maxDate || undefined}
                     disabled={
                       !showSessionForm ||
-                      (index > 0 && !sessions[index - 1].sessionDate)
+                      (index > 0 && !sessions[index - 1].sessionDate) ||
+                      index === 0 ||
+                      index === sessions.length - 1
                     }
                     onChange={(e) =>
                       handleSessionChange(index, "sessionDate", e.target.value)
@@ -892,7 +914,7 @@ export default function EditClass() {
 
           <div className="final-quiz-row">
             <h3>Final Quiz</h3>
-            <div>Final Quiz Date: {formData.finalQuizDate}</div>
+            <div>{formData.finalQuizDate}</div>
             <div>
               <label>Start Time</label>
               <input
