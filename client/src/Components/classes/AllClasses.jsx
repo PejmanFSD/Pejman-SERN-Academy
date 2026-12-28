@@ -12,6 +12,10 @@ export default function AllClasses() {
   const [deletingClassId, setDeletingClassId] = useState(null);
   const [deleteError, setDeleteError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [sortBy, setSortBy] = useState("className");
+  const [filterBy, setFilterBy] = useState("");
+  const [filterValue, setFilterValue] = useState("");
 
   const navigate = useNavigate();
 
@@ -164,6 +168,130 @@ export default function AllClasses() {
     return "In Progress";
   };
 
+  const getFilteredAndSortedClasses = () => {
+    let result = [...classes];
+
+    // 1. Search by class name
+    if (searchTerm.trim() !== "") {
+      result = result.filter((classItem) =>
+        classItem.class_name
+          .toLowerCase()
+          .includes(searchTerm.trim().toLowerCase()),
+      );
+    }
+
+    // 2. Filter by subject or status
+    if (filterBy && filterValue) {
+      if (filterBy === "subject") {
+        result = result.filter(
+          (classItem) => classItem.subject_name === filterValue,
+        );
+      }
+
+      if (filterBy === "status") {
+        result = result.filter(
+          (classItem) =>
+            getClassStatus(classItem.start_date, classItem.end_date) ===
+            filterValue,
+        );
+      }
+    }
+
+    // 3. Sort the results
+    result.sort((a, b) => {
+      let valueA;
+      let valueB;
+
+      switch (sortBy) {
+        case "className":
+          valueA = a.class_name || "";
+          valueB = b.class_name || "";
+          break;
+
+        case "subject":
+          valueA = a.subject_name || "";
+          valueB = b.subject_name || "";
+          break;
+
+        case "teacher":
+          valueA = a.teacher_name || "";
+          valueB = b.teacher_name || "";
+          break;
+
+        case "startDate":
+          valueA = a.start_date;
+          valueB = b.start_date;
+          break;
+
+        case "endDate":
+          valueA = a.end_date;
+          valueB = b.end_date;
+          break;
+
+        case "quizDate":
+          valueA = a.quiz_date;
+          valueB = b.quiz_date;
+          break;
+
+        case "capacity":
+          valueA = Number(a.capacity);
+          valueB = Number(b.capacity);
+          break;
+
+        case "sessions":
+          valueA = Number(a.number_of_sessions);
+          valueB = Number(b.number_of_sessions);
+          break;
+
+        case "status": {
+          const statusOrder = {
+            "Not Started": 1,
+            "In Progress": 2,
+            Finished: 3,
+          };
+
+          valueA = statusOrder[getClassStatus(a.start_date, a.end_date)];
+
+          valueB = statusOrder[getClassStatus(b.start_date, b.end_date)];
+          break;
+        }
+
+        default:
+          return 0;
+      }
+
+      // Dates are stored as YYYY-MM-DD, so string comparison works.
+      if (
+        sortBy === "startDate" ||
+        sortBy === "endDate" ||
+        sortBy === "quizDate"
+      ) {
+        valueA = valueA || "";
+        valueB = valueB || "";
+
+        return String(valueA).localeCompare(String(valueB));
+      }
+
+      if (typeof valueA === "number" && typeof valueB === "number") {
+        return valueA - valueB;
+      }
+
+      return String(valueA).localeCompare(String(valueB));
+    });
+
+    return result;
+  };
+
+  const displayedClasses = getFilteredAndSortedClasses();
+
+  const subjectOptions = [
+    ...new Set(
+      classes.map((classItem) => classItem.subject_name).filter(Boolean),
+    ),
+  ];
+
+  const statusOptions = ["Not Started", "In Progress", "Finished"];
+
   if (loading) {
     return <p className="all-classes-message">Loading classes...</p>;
   }
@@ -174,7 +302,104 @@ export default function AllClasses() {
 
   return (
     <div className="all-classes-container">
-      <h2>All Approved Classes</h2>
+      <div className="all-classes-controls">
+        {/* Search */}
+        <div className="table-control">
+          <label htmlFor="class-search">Search:</label>
+
+          <input
+            id="class-search"
+            type="text"
+            placeholder="Search by class name..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+        </div>
+
+        {/* Sort */}
+        <div className="table-control">
+          <label htmlFor="sort-classes">Sort by:</label>
+
+          <select
+            id="sort-classes"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+          >
+            <option value="className">Class Name</option>
+            <option value="subject">Subject</option>
+            <option value="teacher">Teacher Name</option>
+            <option value="startDate">Start Date</option>
+            <option value="endDate">End Date</option>
+            <option value="quizDate">Quiz Date</option>
+            <option value="capacity">Capacity</option>
+            <option value="sessions">Number of Sessions</option>
+            <option value="status">Status</option>
+          </select>
+        </div>
+
+        {/* Filter */}
+        <div className="table-control">
+          <label htmlFor="filter-classes">Filter by:</label>
+
+          <select
+            id="filter-classes"
+            value={filterBy}
+            onChange={(e) => {
+              setFilterBy(e.target.value);
+              setFilterValue("");
+            }}
+          >
+            <option value="">Choose a filter</option>
+            <option value="subject">Subject</option>
+            <option value="status">Status</option>
+          </select>
+        </div>
+
+        {/* Filter value */}
+        {filterBy && (
+          <div className="table-control">
+            <label htmlFor="filter-value">
+              {filterBy === "subject" ? "Select Subject:" : "Select Status:"}
+            </label>
+
+            <select
+              id="filter-value"
+              value={filterValue}
+              onChange={(e) => setFilterValue(e.target.value)}
+            >
+              <option value="">All</option>
+
+              {filterBy === "subject" &&
+                subjectOptions.map((subject) => (
+                  <option key={subject} value={subject}>
+                    {subject}
+                  </option>
+                ))}
+
+              {filterBy === "status" &&
+                statusOptions.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
+
+        {/* Clear controls */}
+        <button
+          type="button"
+          className="clear-table-filters"
+          onClick={() => {
+            setSearchTerm("");
+            setSortBy("className");
+            setFilterBy("");
+            setFilterValue("");
+          }}
+        >
+          Clear
+        </button>
+      </div>
 
       {selectedClass && (
         <div className="delete-modal-overlay">
@@ -245,60 +470,68 @@ export default function AllClasses() {
               </thead>
 
               <tbody>
-                {classes.map((classItem) => (
-                  <tr key={classItem.class_id}>
-                    <td>{classItem.class_name}</td>
-                    <td>{classItem.subject_name}</td>
-                    <td>{classItem.teacher_name}</td>
-                    <td>{formatDate(classItem.start_date)}</td>
-                    <td>{formatDate(classItem.end_date)}</td>
-                    <td>{formatDate(classItem.quiz_date)}</td>
-                    <td>{classItem.capacity}</td>
-                    <td>{classItem.number_of_sessions}</td>
-                    <td>{formatTime(classItem.final_quiz_start_time)}</td>
-                    <td>{formatTime(classItem.final_quiz_end_time)}</td>
-                    <td>
-                      <div className="all-classes-actions">
-                        <button
-                          className="edit-btn"
-                          disabled={hasClassStarted(classItem.start_date)}
-                          onClick={() =>
-                            navigate(
-                              `/principal/classes/${classItem.class_id}/edit`,
-                            )
-                          }
-                        >
-                          Edit
-                        </button>
+                {displayedClasses.length > 0 ? (
+                  displayedClasses.map((classItem) => (
+                    <tr key={classItem.class_id}>
+                      <td>{classItem.class_name}</td>
+                      <td>{classItem.subject_name}</td>
+                      <td>{classItem.teacher_name}</td>
+                      <td>{formatDate(classItem.start_date)}</td>
+                      <td>{formatDate(classItem.end_date)}</td>
+                      <td>{formatDate(classItem.quiz_date)}</td>
+                      <td>{classItem.capacity}</td>
+                      <td>{classItem.number_of_sessions}</td>
+                      <td>{formatTime(classItem.final_quiz_start_time)}</td>
+                      <td>{formatTime(classItem.final_quiz_end_time)}</td>
+                      <td>
+                        <div className="all-classes-actions">
+                          <button
+                            className="edit-btn"
+                            disabled={hasClassStarted(classItem.start_date)}
+                            onClick={() =>
+                              navigate(
+                                `/principal/classes/${classItem.class_id}/edit`,
+                              )
+                            }
+                          >
+                            Edit
+                          </button>
 
-                        <button
-                          className="delete-class-button"
-                          onClick={() => {
-                            setDeleteError("");
-                            setSelectedClass(classItem);
-                          }}
+                          <button
+                            className="delete-class-button"
+                            onClick={() => {
+                              setDeleteError("");
+                              setSelectedClass(classItem);
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                      <td>
+                        <span
+                          className={`class-status ${getClassStatus(
+                            classItem.start_date,
+                            classItem.end_date,
+                          )
+                            .toLowerCase()
+                            .replace(" ", "-")}`}
                         >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                    <td>
-                      <span
-                        className={`class-status ${getClassStatus(
-                          classItem.start_date,
-                          classItem.end_date,
-                        )
-                          .toLowerCase()
-                          .replace(" ", "-")}`}
-                      >
-                        {getClassStatus(
-                          classItem.start_date,
-                          classItem.end_date,
-                        )}
-                      </span>
+                          {getClassStatus(
+                            classItem.start_date,
+                            classItem.end_date,
+                          )}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan="12" className="no-classes-found">
+                      No classes match your search or filter.
                     </td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
           </div>

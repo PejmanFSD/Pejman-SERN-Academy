@@ -221,3 +221,56 @@
   background-color: #e8f5e9;
   color: #2e7d32;
 }
+
+.all-classes-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 15px;
+  margin: 20px 0;
+}
+
+.table-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.table-control label {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.table-control input,
+.table-control select {
+  padding: 9px 12px;
+  border: 1px solid #ccc;
+  border-radius: 5px;
+  font-size: 14px;
+  min-width: 160px;
+}
+
+.table-control input:focus,
+.table-control select:focus {
+  outline: none;
+  border-color: #007bff;
+}
+
+.clear-table-filters {
+  padding: 9px 16px;
+  border: none;
+  border-radius: 5px;
+  background-color: #6c757d;
+  color: white;
+  cursor: pointer;
+}
+
+.clear-table-filters:hover {
+  background-color: #545b62;
+}
+
+.no-classes-found {
+  text-align: center;
+  padding: 25px;
+  font-weight: 600;
+}
