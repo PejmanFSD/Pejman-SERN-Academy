@@ -137,6 +137,33 @@ export default function AllClasses() {
     });
   };
 
+  const getClassStatus = (startDate, endDate) => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const parseDate = (dateValue) => {
+      const [year, month, day] = String(dateValue)
+        .split("T")[0]
+        .split("-")
+        .map(Number);
+
+      return new Date(year, month - 1, day);
+    };
+
+    const classStartDate = parseDate(startDate);
+    const classEndDate = parseDate(endDate);
+
+    if (today < classStartDate) {
+      return "Not Started";
+    }
+
+    if (today > classEndDate) {
+      return "Finished";
+    }
+
+    return "In Progress";
+  };
+
   if (loading) {
     return <p className="all-classes-message">Loading classes...</p>;
   }
@@ -213,6 +240,7 @@ export default function AllClasses() {
                   <th>Quiz Start Time</th>
                   <th>Quiz End Time</th>
                   <th>Action</th>
+                  <th>Class Status</th>
                 </tr>
               </thead>
 
@@ -253,6 +281,21 @@ export default function AllClasses() {
                           Delete
                         </button>
                       </div>
+                    </td>
+                    <td>
+                      <span
+                        className={`class-status ${getClassStatus(
+                          classItem.start_date,
+                          classItem.end_date,
+                        )
+                          .toLowerCase()
+                          .replace(" ", "-")}`}
+                      >
+                        {getClassStatus(
+                          classItem.start_date,
+                          classItem.end_date,
+                        )}
+                      </span>
                     </td>
                   </tr>
                 ))}
