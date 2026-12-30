@@ -454,6 +454,7 @@ module.exports.denyClassReconsideration = async (req, res) => {
   });
 };
 // PRINCIPAL: GET ALL APPROVED CLASSES
+
 module.exports.getAllApprovedClasses = async (req, res) => {
   const page = Number(req.query.page ?? 1);
 
@@ -466,18 +467,102 @@ module.exports.getAllApprovedClasses = async (req, res) => {
 
   const pageSize = 8;
 
+  // Search
+  const search = String(req.query.search ?? "").trim();
+
+  if (search.length > 200) {
+    return res.status(400).json({
+      success: false,
+      message: "Search text is too long.",
+    });
+  }
+
+  // Sorting
+  const allowedSortValues = [
+    "className",
+    "subject",
+    "teacher",
+    "startDate",
+    "endDate",
+    "quizDate",
+    "capacity",
+    "sessions",
+    "status",
+  ];
+
+  const sortBy = req.query.sortBy || "className";
+
+  if (!allowedSortValues.includes(sortBy)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid sorting option.",
+    });
+  }
+
+  // Filtering
+  const filterBy = req.query.filterBy || "";
+  const filterValue = String(req.query.filterValue ?? "").trim();
+
+  if (!["", "subject", "status"].includes(filterBy)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid filtering option.",
+    });
+  }
+
+  const allowedStatuses = ["Not Started", "In Progress", "Finished"];
+
+  if (
+    filterBy === "status" &&
+    filterValue &&
+    !allowedStatuses.includes(filterValue)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid class status.",
+    });
+  }
+
+  if (filterValue.length > 200) {
+    return res.status(400).json({
+      success: false,
+      message: "Filter value is too long.",
+    });
+  }
+
+  // Get today's date in Montreal.
+  const dateParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Toronto",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const today = `${dateParts.find((p) => p.type === "year").value}-${
+    dateParts.find((p) => p.type === "month").value
+  }-${dateParts.find((p) => p.type === "day").value}`;
+
   const result = await SchoolTeacherApplications.getAllApprovedClasses(
     req.session.user_id,
     page,
     pageSize,
+    {
+      search,
+      sortBy,
+      filterBy,
+      filterValue,
+      today,
+    },
   );
 
   const classes = result.recordsets[0];
   const totalClasses = result.recordsets[1][0].totalClasses;
+  const subjects = result.recordsets[2].map((item) => item.subject_name);
 
   return res.status(200).json({
     success: true,
     classes,
+    subjects,
     totalClasses,
     currentPage: page,
     totalPages: Math.ceil(totalClasses / pageSize),

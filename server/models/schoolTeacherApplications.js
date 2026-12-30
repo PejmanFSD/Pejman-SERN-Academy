@@ -603,18 +603,78 @@ module.exports.denyClassReconsideration = async (
     `);
 };
 // GET ALL APPROVED CLASSES FOR A PRINCIPAL
+
 module.exports.getAllApprovedClasses = async (
   principalId,
   page,
   pageSize = 8,
+  options = {},
 ) => {
   const pool = await connectDB();
+
+  const {
+    search = "",
+    sortBy = "className",
+    filterBy = "",
+    filterValue = "",
+    today,
+  } = options;
+
+  // Class status calculation.
+  const statusExpression = `
+    CASE
+      WHEN @today < CAST(cl.start_date AS DATE)
+        THEN 'Not Started'
+
+      WHEN @today > CAST(cl.end_date AS DATE)
+        THEN 'Finished'
+
+      ELSE 'In Progress'
+    END
+  `;
+
+  // Build the filtering conditions.
+  let filterCondition = "";
+
+  if (filterBy === "subject" && filterValue) {
+    filterCondition = "AND sub.subject_name = @filterValue";
+  }
+
+  if (filterBy === "status" && filterValue) {
+    filterCondition = `AND ${statusExpression} = @filterValue`;
+  }
+
+  // Whitelist of SQL sorting expressions.
+  // Never insert a user-provided column name directly into SQL.
+  const sortColumns = {
+    className: "cl.class_name",
+    subject: "sub.subject_name",
+    teacher: "u.username",
+    startDate: "cl.start_date",
+    endDate: "cl.end_date",
+    quizDate: "quiz.final_quiz_date",
+    capacity: "cl.capacity",
+    sessions: "cl.number_of_sessions",
+    status: `
+      CASE
+        WHEN @today < CAST(cl.start_date AS DATE) THEN 1
+        WHEN @today > CAST(cl.end_date AS DATE) THEN 3
+        ELSE 2
+      END
+    `,
+  };
+
+  const orderBy = sortColumns[sortBy] || "cl.class_name";
 
   return pool
     .request()
     .input("principalId", sql.Int, principalId)
     .input("offset", sql.Int, (page - 1) * pageSize)
-    .input("pageSize", sql.Int, pageSize).query(`
+    .input("pageSize", sql.Int, pageSize)
+    .input("search", sql.NVarChar(200), search)
+    .input("filterValue", sql.NVarChar(200), filterValue)
+    .input("today", sql.Date, today).query(`
+      -- 1. Retrieve the requested page of classes.
       SELECT
         cl.class_id,
         cl.class_name,
@@ -626,7 +686,9 @@ module.exports.getAllApprovedClasses = async (
         cl.capacity,
         cl.number_of_sessions,
         quiz.final_quiz_start_time,
-        quiz.final_quiz_end_time
+        quiz.final_quiz_end_time,
+
+        ${statusExpression} AS class_status
 
       FROM dbo.Classes AS cl
 
@@ -655,24 +717,53 @@ module.exports.getAllApprovedClasses = async (
       WHERE
         s.principal_id = @principalId
         AND cl.status = 'Approved'
+        AND cl.class_name LIKE '%' + @search + '%'
+        ${filterCondition}
 
       ORDER BY
-        cl.start_date DESC,
-        cl.class_id DESC
+        ${orderBy} ASC,
+        cl.class_id ASC
 
       OFFSET @offset ROWS
       FETCH NEXT @pageSize ROWS ONLY;
 
-      SELECT COUNT(*) AS totalClasses
+
+      -- 2. Count all matching classes.
+      SELECT
+        COUNT(*) AS totalClasses
 
       FROM dbo.Classes AS cl
 
       INNER JOIN dbo.Schools AS s
         ON s.id = cl.school_id
 
+      INNER JOIN dbo.Subjects AS sub
+        ON sub.subject_id = cl.subject_id
+
       WHERE
         s.principal_id = @principalId
-        AND cl.status = 'Approved';
+        AND cl.status = 'Approved'
+        AND cl.class_name LIKE '%' + @search + '%'
+        ${filterCondition};
+
+
+      -- 3. Retrieve all available subjects for this principal.
+      SELECT DISTINCT
+        sub.subject_name
+
+      FROM dbo.Classes AS cl
+
+      INNER JOIN dbo.Schools AS s
+        ON s.id = cl.school_id
+
+      INNER JOIN dbo.Subjects AS sub
+        ON sub.subject_id = cl.subject_id
+
+      WHERE
+        s.principal_id = @principalId
+        AND cl.status = 'Approved'
+
+      ORDER BY sub.subject_name ASC;
     `);
 };
 

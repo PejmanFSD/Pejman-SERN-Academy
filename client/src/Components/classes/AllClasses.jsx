@@ -4,6 +4,7 @@ import "./AllClasses.css";
 
 export default function AllClasses() {
   const [classes, setClasses] = useState([]);
+  const [subjects, setSubjects] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -25,8 +26,16 @@ export default function AllClasses() {
       setError("");
 
       try {
+        const params = new URLSearchParams({
+          page: currentPage,
+          search: searchTerm,
+          sortBy,
+          filterBy,
+          filterValue,
+        });
+
         const response = await fetch(
-          `/principal/classes/approved?page=${currentPage}`,
+          `/principal/classes/approved?${params.toString()}`,
           {
             method: "GET",
             credentials: "include",
@@ -42,6 +51,7 @@ export default function AllClasses() {
         }
 
         setClasses(data.classes);
+        setSubjects(data.subjects || []);
         setTotalPages(data.totalPages);
       } catch (err) {
         setError(err.message || "Something went wrong.");
@@ -51,7 +61,7 @@ export default function AllClasses() {
     };
 
     fetchClasses();
-  }, [currentPage, refreshKey]);
+  }, [currentPage, refreshKey, searchTerm, sortBy, filterBy, filterValue]);
 
   const handleDeleteClass = async () => {
     if (!selectedClass) return;
@@ -168,137 +178,7 @@ export default function AllClasses() {
     return "In Progress";
   };
 
-  const getFilteredAndSortedClasses = () => {
-    let result = [...classes];
-
-    // 1. Search by class name
-    if (searchTerm.trim() !== "") {
-      result = result.filter((classItem) =>
-        classItem.class_name
-          .toLowerCase()
-          .includes(searchTerm.trim().toLowerCase()),
-      );
-    }
-
-    // 2. Filter by subject or status
-    if (filterBy && filterValue) {
-      if (filterBy === "subject") {
-        result = result.filter(
-          (classItem) => classItem.subject_name === filterValue,
-        );
-      }
-
-      if (filterBy === "status") {
-        result = result.filter(
-          (classItem) =>
-            getClassStatus(classItem.start_date, classItem.end_date) ===
-            filterValue,
-        );
-      }
-    }
-
-    // 3. Sort the results
-    result.sort((a, b) => {
-      let valueA;
-      let valueB;
-
-      switch (sortBy) {
-        case "className":
-          valueA = a.class_name || "";
-          valueB = b.class_name || "";
-          break;
-
-        case "subject":
-          valueA = a.subject_name || "";
-          valueB = b.subject_name || "";
-          break;
-
-        case "teacher":
-          valueA = a.teacher_name || "";
-          valueB = b.teacher_name || "";
-          break;
-
-        case "startDate":
-          valueA = a.start_date;
-          valueB = b.start_date;
-          break;
-
-        case "endDate":
-          valueA = a.end_date;
-          valueB = b.end_date;
-          break;
-
-        case "quizDate":
-          valueA = a.quiz_date;
-          valueB = b.quiz_date;
-          break;
-
-        case "capacity":
-          valueA = Number(a.capacity);
-          valueB = Number(b.capacity);
-          break;
-
-        case "sessions":
-          valueA = Number(a.number_of_sessions);
-          valueB = Number(b.number_of_sessions);
-          break;
-
-        case "status": {
-          const statusOrder = {
-            "Not Started": 1,
-            "In Progress": 2,
-            Finished: 3,
-          };
-
-          valueA = statusOrder[getClassStatus(a.start_date, a.end_date)];
-
-          valueB = statusOrder[getClassStatus(b.start_date, b.end_date)];
-          break;
-        }
-
-        default:
-          return 0;
-      }
-
-      // Dates are stored as YYYY-MM-DD, so string comparison works.
-      if (
-        sortBy === "startDate" ||
-        sortBy === "endDate" ||
-        sortBy === "quizDate"
-      ) {
-        valueA = valueA || "";
-        valueB = valueB || "";
-
-        return String(valueA).localeCompare(String(valueB));
-      }
-
-      if (typeof valueA === "number" && typeof valueB === "number") {
-        return valueA - valueB;
-      }
-
-      return String(valueA).localeCompare(String(valueB));
-    });
-
-    return result;
-  };
-
-  const displayedClasses = getFilteredAndSortedClasses();
-
-  const subjectOptions = [
-    ...new Set(
-      classes.map((classItem) => classItem.subject_name).filter(Boolean),
-    ),
-  ];
-
   const statusOptions = ["Not Started", "In Progress", "Finished"];
-
-  if (loading) {
-    return <p className="all-classes-message">Loading classes...</p>;
-  }
-
-  if (error) {
-    return <p className="all-classes-error">{error}</p>;
-  }
 
   return (
     <div className="all-classes-container">
@@ -306,24 +186,27 @@ export default function AllClasses() {
         {/* Search */}
         <div className="table-control">
           <label htmlFor="class-search">Search:</label>
-
           <input
             id="class-search"
             type="text"
             placeholder="Search by class name..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1);
+            }}
           />
         </div>
-
         {/* Sort */}
         <div className="table-control">
           <label htmlFor="sort-classes">Sort by:</label>
-
           <select
             id="sort-classes"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
+            onChange={(e) => {
+              setSortBy(e.target.value);
+              setCurrentPage(1);
+            }}
           >
             <option value="className">Class Name</option>
             <option value="subject">Subject</option>
@@ -336,17 +219,16 @@ export default function AllClasses() {
             <option value="status">Status</option>
           </select>
         </div>
-
         {/* Filter */}
         <div className="table-control">
           <label htmlFor="filter-classes">Filter by:</label>
-
           <select
             id="filter-classes"
             value={filterBy}
             onChange={(e) => {
               setFilterBy(e.target.value);
               setFilterValue("");
+              setCurrentPage(1);
             }}
           >
             <option value="">Choose a filter</option>
@@ -354,28 +236,27 @@ export default function AllClasses() {
             <option value="status">Status</option>
           </select>
         </div>
-
         {/* Filter value */}
         {filterBy && (
           <div className="table-control">
             <label htmlFor="filter-value">
               {filterBy === "subject" ? "Select Subject:" : "Select Status:"}
             </label>
-
             <select
               id="filter-value"
               value={filterValue}
-              onChange={(e) => setFilterValue(e.target.value)}
+              onChange={(e) => {
+                setFilterValue(e.target.value);
+                setCurrentPage(1);
+              }}
             >
               <option value="">All</option>
-
               {filterBy === "subject" &&
-                subjectOptions.map((subject) => (
+                subjects.map((subject) => (
                   <option key={subject} value={subject}>
                     {subject}
                   </option>
                 ))}
-
               {filterBy === "status" &&
                 statusOptions.map((status) => (
                   <option key={status} value={status}>
@@ -385,7 +266,6 @@ export default function AllClasses() {
             </select>
           </div>
         )}
-
         {/* Clear controls */}
         <button
           type="button"
@@ -395,12 +275,12 @@ export default function AllClasses() {
             setSortBy("className");
             setFilterBy("");
             setFilterValue("");
+            setCurrentPage(1);
           }}
         >
           Clear
         </button>
       </div>
-
       {selectedClass && (
         <div className="delete-modal-overlay">
           <div
@@ -410,14 +290,11 @@ export default function AllClasses() {
             aria-labelledby="delete-modal-title"
           >
             <h3 id="delete-modal-title">Confirm Deletion</h3>
-
             <p>
               Are you sure you want to delete class{" "}
               <strong>{selectedClass.class_name}</strong>?
             </p>
-
             {deleteError && <p className="delete-modal-error">{deleteError}</p>}
-
             <div className="delete-modal-actions">
               <button
                 className="confirm-delete-button"
@@ -426,7 +303,6 @@ export default function AllClasses() {
               >
                 {deletingClassId !== null ? "Deleting..." : "Yes"}
               </button>
-
               <button
                 className="cancel-delete-button"
                 onClick={() => {
@@ -443,7 +319,8 @@ export default function AllClasses() {
           </div>
         </div>
       )}
-
+      {loading && <p className="all-classes-message">Updating classes...</p>}
+      {error && <p className="all-classes-error">{error}</p>}
       {classes.length === 0 ? (
         <p className="all-classes-message">
           There are currently no approved classes in your schools.
@@ -468,10 +345,9 @@ export default function AllClasses() {
                   <th>Class Status</th>
                 </tr>
               </thead>
-
               <tbody>
-                {displayedClasses.length > 0 ? (
-                  displayedClasses.map((classItem) => (
+                {classes.length > 0 ? (
+                  classes.map((classItem) => (
                     <tr key={classItem.class_id}>
                       <td>{classItem.class_name}</td>
                       <td>{classItem.subject_name}</td>
@@ -496,7 +372,6 @@ export default function AllClasses() {
                           >
                             Edit
                           </button>
-
                           <button
                             className="delete-class-button"
                             onClick={() => {
@@ -510,17 +385,11 @@ export default function AllClasses() {
                       </td>
                       <td>
                         <span
-                          className={`class-status ${getClassStatus(
-                            classItem.start_date,
-                            classItem.end_date,
-                          )
+                          className={`class-status ${classItem.class_status
                             .toLowerCase()
                             .replace(" ", "-")}`}
                         >
-                          {getClassStatus(
-                            classItem.start_date,
-                            classItem.end_date,
-                          )}
+                          {classItem.class_status}
                         </span>
                       </td>
                     </tr>
@@ -535,7 +404,6 @@ export default function AllClasses() {
               </tbody>
             </table>
           </div>
-
           <div className="all-classes-pagination">
             <button
               onClick={() => setCurrentPage((previous) => previous - 1)}
@@ -543,11 +411,9 @@ export default function AllClasses() {
             >
               Previous
             </button>
-
             <span>
               Page {currentPage} of {totalPages}
             </span>
-
             <button
               onClick={() => setCurrentPage((previous) => previous + 1)}
               disabled={currentPage >= totalPages}
