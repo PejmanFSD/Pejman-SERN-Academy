@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import "./MyClasses.css";
 
 export default function MyClasses() {
   const [classes, setClasses] = useState([]);
@@ -11,6 +12,10 @@ export default function MyClasses() {
   const [reconsideringClassId, setReconsideringClassId] = useState(null);
   const [reconsiderationMessage, setReconsiderationMessage] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [selectedClassForZoom, setSelectedClassForZoom] = useState(null);
+  const [zoomUrls, setZoomUrls] = useState({});
+  const [savingZoomUrls, setSavingZoomUrls] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
 
   const navigate = useNavigate();
 
@@ -63,6 +68,141 @@ export default function MyClasses() {
         return "Denied";
       default:
         return status || "Unknown";
+    }
+  };
+
+  const hasClassFinished = (quizDate) => {
+    if (!quizDate) return false;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const [year, month, day] = String(quizDate)
+      .split("T")[0]
+      .split("-")
+      .map(Number);
+
+    const finalQuizDate = new Date(year, month - 1, day);
+    finalQuizDate.setHours(0, 0, 0, 0);
+
+    return today > finalQuizDate;
+  };
+
+  const hasAllZoomUrls = (sessions, expectedSessionCount) => {
+    if (
+      !Array.isArray(sessions) ||
+      sessions.length === 0 ||
+      sessions.length !== Number(expectedSessionCount)
+    ) {
+      return false;
+    }
+
+    return sessions.every(
+      (session) =>
+        typeof session.zoom_url === "string" && session.zoom_url.trim() !== "",
+    );
+  };
+
+  const handleOpenZoomForm = (classItem) => {
+    // Preserve any Zoom URLs that have already been assigned.
+    const initialUrls = {};
+
+    classItem.sessions.forEach((session) => {
+      initialUrls[session.session_id] = session.zoom_url || "";
+    });
+
+    setZoomUrls(initialUrls);
+    setSelectedClassForZoom(classItem);
+    setError("");
+    setSuccessMessage("");
+  };
+
+  const handleZoomUrlChange = (sessionId, value) => {
+    setZoomUrls((previous) => ({
+      ...previous,
+      [sessionId]: value,
+    }));
+  };
+
+  const handleCloseZoomForm = () => {
+    setSelectedClassForZoom(null);
+    setZoomUrls({});
+    setError("");
+  };
+
+  const handleSaveZoomUrls = async (e) => {
+    e.preventDefault();
+
+    if (!selectedClassForZoom) {
+      return;
+    }
+
+    const sessions = selectedClassForZoom.sessions.map((session) => ({
+      sessionId: session.session_id,
+      zoomUrl: (zoomUrls[session.session_id] || "").trim(),
+    }));
+
+    if (sessions.some((session) => !session.zoomUrl)) {
+      setError("Please enter a Zoom URL for every session.");
+      return;
+    }
+
+    try {
+      setSavingZoomUrls(true);
+      setError("");
+      setSuccessMessage("");
+
+      const response = await fetch(
+        `/teachers/classes/${selectedClassForZoom.class_id}/zoom-urls`,
+        {
+          method: "PATCH",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ sessions }),
+        },
+      );
+
+      const contentType = response.headers.get("content-type") || "";
+
+      if (!contentType.includes("application/json")) {
+        throw new Error(
+          "The server returned HTML instead of JSON. Check the backend route.",
+        );
+      }
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Could not save the Zoom links.");
+      }
+
+      // Update the displayed class immediately.
+      setClasses((previousClasses) =>
+        previousClasses.map((classItem) =>
+          classItem.class_id === selectedClassForZoom.class_id
+            ? {
+                ...classItem,
+                sessions: classItem.sessions.map((session) => ({
+                  ...session,
+                  zoom_url:
+                    sessions.find(
+                      (item) => item.sessionId === session.session_id,
+                    )?.zoomUrl || session.zoom_url,
+                })),
+              }
+            : classItem,
+        ),
+      );
+
+      setSelectedClassForZoom(null);
+      setZoomUrls({});
+      setSuccessMessage(data.message || "Zoom links saved successfully.");
+    } catch (err) {
+      setError(err.message || "Something went wrong.");
+    } finally {
+      setSavingZoomUrls(false);
     }
   };
 
@@ -119,6 +259,7 @@ export default function MyClasses() {
   return (
     <div className="my-classes-container">
       <h2>My Classes</h2>
+      {successMessage && <p className="success-message">{successMessage}</p>}
       {error && <p className="error-message">{error}</p>}
       {!error && (
         <>
@@ -138,7 +279,7 @@ export default function MyClasses() {
                     <th>Number of Sessions</th>
                     <th>Status</th>
                     <th>Capacity</th>
-                    <th>Detail</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -216,21 +357,76 @@ export default function MyClasses() {
                       </td>
                       <td>{classItem.capacity}</td>
                       <td>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigate(
-                              `/teacher/classes/${classItem.class_id}/details`,
-                            );
-                          }}
-                        >
-                          Detail
-                        </button>
+                        {classItem.status !== "Approved" ? (
+                          <span>—</span>
+                        ) : hasClassFinished(classItem.quiz_date) ? (
+                          <span className="class-status finished">
+                            Finished
+                          </span>
+                        ) : !hasAllZoomUrls(classItem.sessions) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenZoomForm(classItem)}
+                          >
+                            Set Up Zoom Links
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(
+                                `/teacher/classes/${classItem.class_id}/details`,
+                              )
+                            }
+                          >
+                            Class Details
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {selectedClassForZoom && (
+            <div className="zoom-setup-container">
+              <h3>Set Up Zoom Links - {selectedClassForZoom.class_name}</h3>
+
+              <p>Enter the Zoom URL for each session of this class.</p>
+
+              <form onSubmit={handleSaveZoomUrls}>
+                {selectedClassForZoom.sessions.map((session) => (
+                  <div className="zoom-session-input" key={session.session_id}>
+                    <label>Session {session.session_number}</label>
+
+                    <input
+                      type="url"
+                      placeholder="Enter the session's Zoom URL"
+                      value={zoomUrls[session.session_id] || ""}
+                      onChange={(e) =>
+                        handleZoomUrlChange(session.session_id, e.target.value)
+                      }
+                      maxLength={2048}
+                      required
+                    />
+                  </div>
+                ))}
+
+                <div className="zoom-form-actions">
+                  <button type="submit" disabled={savingZoomUrls}>
+                    {savingZoomUrls ? "Saving..." : "Save Zoom Links"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCloseZoomForm}
+                    disabled={savingZoomUrls}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             </div>
           )}
           {totalClasses > 0 && (

@@ -55,4 +55,11 @@ router.patch(
   requireRole("Teacher"),
   teachersController.updateFinalQuiz,
 );
+
+router.patch(
+  "/classes/:classId/zoom-urls",
+  requireRole("Teacher"),
+  teachersController.saveClassZoomUrls,
+);
+
 module.exports = router;

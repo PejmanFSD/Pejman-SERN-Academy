@@ -141,6 +141,7 @@ module.exports.getMyClasses = catchAsync(async (req, res) => {
   }
 
   const pageSize = 6;
+
   const result = await Teachers.getMyClasses(
     req.session.user_id,
     page,
@@ -148,11 +149,33 @@ module.exports.getMyClasses = catchAsync(async (req, res) => {
   );
 
   const classes = result.recordsets[0];
-  const totalClasses = result.recordsets[1][0].totalClasses;
+  const sessions = result.recordsets[1];
+  const totalClasses = result.recordsets[2][0].totalClasses;
+
+  // Group sessions by their class_id.
+  const sessionsByClass = {};
+
+  sessions.forEach((session) => {
+    if (!sessionsByClass[session.class_id]) {
+      sessionsByClass[session.class_id] = [];
+    }
+
+    sessionsByClass[session.class_id].push({
+      session_id: session.session_id,
+      session_number: session.session_number,
+      zoom_url: session.zoom_url,
+    });
+  });
+
+  // Attach the sessions array to each class.
+  const classesWithSessions = classes.map((classItem) => ({
+    ...classItem,
+    sessions: sessionsByClass[classItem.class_id] || [],
+  }));
 
   return res.status(200).json({
     success: true,
-    classes,
+    classes: classesWithSessions,
     totalClasses,
     currentPage: page,
     totalPages: Math.ceil(totalClasses / pageSize),
@@ -678,11 +701,8 @@ module.exports.deleteClassSession = catchAsync(async (req, res) => {
 module.exports.updateFinalQuiz = catchAsync(async (req, res) => {
   const classId = Number(req.params.classId);
 
-  const {
-    finalQuizDate,
-    finalQuizStartTime,
-    finalQuizEndTime,
-  } = req.body || {};
+  const { finalQuizDate, finalQuizStartTime, finalQuizEndTime } =
+    req.body || {};
 
   if (!Number.isSafeInteger(classId) || classId <= 0) {
     return res.status(400).json({
@@ -695,18 +715,14 @@ module.exports.updateFinalQuiz = catchAsync(async (req, res) => {
   const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
 
   const isValidDate = (value) => {
-    if (
-      typeof value !== "string" ||
-      !dateRegex.test(value)
-    ) {
+    if (typeof value !== "string" || !dateRegex.test(value)) {
       return false;
     }
 
     const date = new Date(`${value}T00:00:00Z`);
 
     return (
-      !Number.isNaN(date.getTime()) &&
-      date.toISOString().slice(0, 10) === value
+      !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
     );
   };
 
@@ -736,20 +752,13 @@ module.exports.updateFinalQuiz = catchAsync(async (req, res) => {
   }
 
   try {
-    await Teachers.updateFinalQuiz(
-      classId,
-      req.session.user_id,
-      {
-        finalQuizDate,
-        finalQuizStartTime,
-        finalQuizEndTime,
-      }
-    );
+    await Teachers.updateFinalQuiz(classId, req.session.user_id, {
+      finalQuizDate,
+      finalQuizStartTime,
+      finalQuizEndTime,
+    });
 
-    const result = await Teachers.getClassDetails(
-      classId,
-      req.session.user_id
-    );
+    const result = await Teachers.getClassDetails(classId, req.session.user_id);
 
     return res.status(200).json({
       success: true,
@@ -757,7 +766,6 @@ module.exports.updateFinalQuiz = catchAsync(async (req, res) => {
       class: result.recordsets[0][0],
       sessions: result.recordsets[1],
     });
-
   } catch (error) {
     if (error.message === "CLASS_NOT_FOUND") {
       return res.status(404).json({
@@ -791,8 +799,123 @@ module.exports.updateFinalQuiz = catchAsync(async (req, res) => {
     if (error.message === "INVALID_FINAL_QUIZ_TIME") {
       return res.status(400).json({
         success: false,
-        message:
-          "The final quiz end time must be later than its start time.",
+        message: "The final quiz end time must be later than its start time.",
+      });
+    }
+
+    throw error;
+  }
+});
+
+module.exports.saveClassZoomUrls = catchAsync(async (req, res) => {
+  const classId = Number(req.params.classId);
+  const { sessions } = req.body || {};
+
+  if (!Number.isSafeInteger(classId) || classId <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid class ID.",
+    });
+  }
+
+  if (!Array.isArray(sessions) || sessions.length === 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Please provide the Zoom URLs for all sessions.",
+    });
+  }
+
+  // Validate every submitted session.
+  for (const session of sessions) {
+    if (
+      !Number.isSafeInteger(session.sessionId) ||
+      session.sessionId <= 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid session ID.",
+      });
+    }
+
+    if (
+      typeof session.zoomUrl !== "string" ||
+      !session.zoomUrl.trim() ||
+      session.zoomUrl.trim().length > 2048
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid Zoom URL for every session.",
+      });
+    }
+
+    // Validate URL syntax and allow only HTTP or HTTPS.
+    try {
+      const parsedUrl = new URL(session.zoomUrl.trim());
+
+      if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+        throw new Error("Invalid protocol");
+      }
+    } catch {
+      return res.status(400).json({
+        success: false,
+        message: `Please provide a valid URL for Session ${session.sessionId}.`,
+      });
+    }
+  }
+
+  // Remove unnecessary whitespace before saving.
+  const cleanedSessions = sessions.map((session) => ({
+    sessionId: session.sessionId,
+    zoomUrl: session.zoomUrl.trim(),
+  }));
+
+  try {
+    await Teachers.saveClassZoomUrls(
+      classId,
+      req.session.user_id,
+      cleanedSessions,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "All Zoom links have been saved successfully.",
+    });
+  } catch (error) {
+    if (error.message === "CLASS_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        message: "Class not found.",
+      });
+    }
+
+    if (error.message === "CLASS_NOT_APPROVED") {
+      return res.status(400).json({
+        success: false,
+        message: "Only approved classes can have Zoom links assigned.",
+      });
+    }
+
+    if (error.message === "CLASS_ALREADY_FINISHED") {
+      return res.status(400).json({
+        success: false,
+        message: "You cannot update Zoom links for a finished class.",
+      });
+    }
+
+    if (error.message === "QUIZ_DATE_NOT_ASSIGNED") {
+      return res.status(409).json({
+        success: false,
+        message: "The final quiz date has not been assigned.",
+      });
+    }
+
+    if (
+      error.message === "INVALID_SESSION_COUNT" ||
+      error.message === "INVALID_SESSION_IDS"
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "The submitted sessions do not match this class.",
       });
     }
 

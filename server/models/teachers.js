@@ -141,6 +141,7 @@ module.exports.getMyClasses = async (teacherId, page, pageSize = 6) => {
     .input("teacherId", sql.Int, teacherId)
     .input("offset", sql.Int, (page - 1) * pageSize)
     .input("pageSize", sql.Int, pageSize).query(`
+      -- Result set 1: Classes belonging to this teacher
       SELECT
         cl.class_id,
         cl.class_name,
@@ -158,7 +159,9 @@ module.exports.getMyClasses = async (teacherId, page, pageSize = 6) => {
         sc.category_name,
 
         cl.school_id,
-        s.school_name
+        s.school_name,
+
+        quiz.final_quiz_date AS quiz_date
 
       FROM dbo.Classes AS cl
 
@@ -171,6 +174,17 @@ module.exports.getMyClasses = async (teacherId, page, pageSize = 6) => {
       INNER JOIN dbo.Schools AS s
         ON s.id = cl.school_id
 
+      OUTER APPLY (
+        SELECT TOP 1
+          cs.final_quiz_date
+        FROM dbo.ClassSessions AS cs
+        WHERE cs.class_id = cl.class_id
+          AND cs.final_quiz_date IS NOT NULL
+        ORDER BY
+          cs.session_number DESC,
+          cs.session_id DESC
+      ) AS quiz
+
       WHERE cl.teacher_id = @teacherId
 
       ORDER BY cl.created_at DESC, cl.class_id DESC
@@ -178,8 +192,40 @@ module.exports.getMyClasses = async (teacherId, page, pageSize = 6) => {
       OFFSET @offset ROWS
       FETCH NEXT @pageSize ROWS ONLY;
 
+
+      -- Result set 2: Sessions belonging to the classes on this page
+      SELECT
+        cs.session_id,
+        cs.class_id,
+        cs.session_number,
+        cs.zoom_url
+
+      FROM dbo.ClassSessions AS cs
+
+      INNER JOIN (
+        SELECT cl.class_id
+
+        FROM dbo.Classes AS cl
+
+        WHERE cl.teacher_id = @teacherId
+
+        ORDER BY cl.created_at DESC, cl.class_id DESC
+
+        OFFSET @offset ROWS
+        FETCH NEXT @pageSize ROWS ONLY
+      ) AS pageClasses
+        ON pageClasses.class_id = cs.class_id
+
+      ORDER BY
+        cs.class_id,
+        cs.session_number;
+
+
+      -- Result set 3: Total number of classes belonging to this teacher
       SELECT COUNT(*) AS totalClasses
+
       FROM dbo.Classes
+
       WHERE teacher_id = @teacherId;
     `);
 };
@@ -786,7 +832,7 @@ module.exports.deleteClassSession = async (
 module.exports.updateFinalQuiz = async (
   classId,
   teacherId,
-  { finalQuizDate, finalQuizStartTime, finalQuizEndTime }
+  { finalQuizDate, finalQuizStartTime, finalQuizEndTime },
 ) => {
   const pool = await connectDB();
   const transaction = new sql.Transaction(pool);
@@ -801,8 +847,7 @@ module.exports.updateFinalQuiz = async (
     // Verify ownership and class approval.
     const classResult = await new sql.Request(transaction)
       .input("classId", sql.Int, classId)
-      .input("teacherId", sql.Int, teacherId)
-      .query(`
+      .input("teacherId", sql.Int, teacherId).query(`
         SELECT class_id, status
         FROM dbo.Classes WITH (UPDLOCK, HOLDLOCK)
         WHERE class_id = @classId
@@ -818,9 +863,11 @@ module.exports.updateFinalQuiz = async (
     }
 
     // Lock and retrieve the last session.
-    const sessionResult = await new sql.Request(transaction)
-      .input("classId", sql.Int, classId)
-      .query(`
+    const sessionResult = await new sql.Request(transaction).input(
+      "classId",
+      sql.Int,
+      classId,
+    ).query(`
         SELECT TOP (1)
           session_id,
           session_date
@@ -836,16 +883,13 @@ module.exports.updateFinalQuiz = async (
     const lastSession = sessionResult.recordset[0];
 
     const lastDate = new Date(
-      `${lastSession.session_date.toISOString().slice(0, 10)}T00:00:00Z`
+      `${lastSession.session_date.toISOString().slice(0, 10)}T00:00:00Z`,
     );
 
-    const quizDate = new Date(
-      `${finalQuizDate}T00:00:00Z`
-    );
+    const quizDate = new Date(`${finalQuizDate}T00:00:00Z`);
 
     const daysDifference =
-      (quizDate.getTime() - lastDate.getTime()) /
-      (1000 * 60 * 60 * 24);
+      (quizDate.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24);
 
     if (daysDifference < 1 || daysDifference > 7) {
       throw new Error("INVALID_FINAL_QUIZ_DATE");
@@ -856,10 +900,7 @@ module.exports.updateFinalQuiz = async (
       return hours * 60 + minutes;
     };
 
-    if (
-      toMinutes(finalQuizEndTime) <=
-      toMinutes(finalQuizStartTime)
-    ) {
+    if (toMinutes(finalQuizEndTime) <= toMinutes(finalQuizStartTime)) {
       throw new Error("INVALID_FINAL_QUIZ_TIME");
     }
 
@@ -868,8 +909,7 @@ module.exports.updateFinalQuiz = async (
       .input("sessionId", sql.Int, lastSession.session_id)
       .input("finalQuizDate", sql.Date, finalQuizDate)
       .input("finalQuizStartTime", sql.VarChar(5), finalQuizStartTime)
-      .input("finalQuizEndTime", sql.VarChar(5), finalQuizEndTime)
-      .query(`
+      .input("finalQuizEndTime", sql.VarChar(5), finalQuizEndTime).query(`
         UPDATE dbo.ClassSessions
         SET
           final_quiz_date = @finalQuizDate,
@@ -884,9 +924,143 @@ module.exports.updateFinalQuiz = async (
     transactionCommitted = true;
 
     return { success: true };
-
   } catch (error) {
     if (transactionStarted && !transactionCommitted) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        // Preserve the original error.
+      }
+    }
+
+    throw error;
+  }
+};
+
+module.exports.saveClassZoomUrls = async (
+  classId,
+  teacherId,
+  sessions,
+) => {
+  const pool = await connectDB();
+  const transaction = new sql.Transaction(pool);
+
+  let transactionStarted = false;
+
+  try {
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    transactionStarted = true;
+
+    // Lock the class and verify that it belongs to this teacher.
+    const classResult = await new sql.Request(transaction)
+      .input("classId", sql.Int, classId)
+      .input("teacherId", sql.Int, teacherId)
+      .query(`
+        SELECT
+          cl.class_id,
+          cl.number_of_sessions,
+          cl.status,
+          quiz.final_quiz_date,
+
+          CASE
+            WHEN CAST(
+              SYSDATETIMEOFFSET()
+              AT TIME ZONE 'Eastern Standard Time'
+              AS DATE
+            ) > quiz.final_quiz_date
+            THEN 1
+            ELSE 0
+          END AS isFinished
+
+        FROM dbo.Classes AS cl WITH (UPDLOCK, HOLDLOCK)
+
+        OUTER APPLY (
+          SELECT TOP 1
+            cs.final_quiz_date
+          FROM dbo.ClassSessions AS cs
+          WHERE cs.class_id = cl.class_id
+            AND cs.final_quiz_date IS NOT NULL
+          ORDER BY cs.session_number DESC
+        ) AS quiz
+
+        WHERE
+          cl.class_id = @classId
+          AND cl.teacher_id = @teacherId;
+      `);
+
+    if (classResult.recordset.length !== 1) {
+      throw new Error("CLASS_NOT_FOUND");
+    }
+
+    const classInfo = classResult.recordset[0];
+
+    if (classInfo.status !== "Approved") {
+      throw new Error("CLASS_NOT_APPROVED");
+    }
+
+    if (!classInfo.final_quiz_date) {
+      throw new Error("QUIZ_DATE_NOT_ASSIGNED");
+    }
+
+    if (classInfo.isFinished) {
+      throw new Error("CLASS_ALREADY_FINISHED");
+    }
+
+    if (
+      !Array.isArray(sessions) ||
+      sessions.length !== classInfo.number_of_sessions
+    ) {
+      throw new Error("INVALID_SESSION_COUNT");
+    }
+
+    // Lock and retrieve the actual sessions belonging to this class.
+    const sessionsResult = await new sql.Request(transaction)
+      .input("classId", sql.Int, classId)
+      .query(`
+        SELECT session_id
+        FROM dbo.ClassSessions WITH (UPDLOCK, HOLDLOCK)
+        WHERE class_id = @classId
+        ORDER BY session_number;
+      `);
+
+    const existingSessions = sessionsResult.recordset;
+
+    if (existingSessions.length !== classInfo.number_of_sessions) {
+      throw new Error("INVALID_SESSION_COUNT");
+    }
+
+    // Verify that every submitted session ID belongs to this class.
+    const submittedIds = sessions.map((session) => session.sessionId);
+
+    if (
+      new Set(submittedIds).size !== submittedIds.length ||
+      existingSessions.some(
+        (session) => !submittedIds.includes(session.session_id),
+      )
+    ) {
+      throw new Error("INVALID_SESSION_IDS");
+    }
+
+    // Update the Zoom URL of every session.
+    for (const session of sessions) {
+      await new sql.Request(transaction)
+        .input("classId", sql.Int, classId)
+        .input("sessionId", sql.Int, session.sessionId)
+        .input("zoomUrl", sql.NVarChar(2048), session.zoomUrl)
+        .query(`
+          UPDATE dbo.ClassSessions
+          SET zoom_url = @zoomUrl
+          WHERE
+            class_id = @classId
+            AND session_id = @sessionId;
+        `);
+    }
+
+    await transaction.commit();
+
+    return { success: true };
+  } catch (error) {
+    if (transactionStarted) {
       try {
         await transaction.rollback();
       } catch (rollbackError) {
